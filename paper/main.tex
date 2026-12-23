@@ -1,0 +1,1096 @@
+\documentclass[journal]{IEEEtran}
+
+\usepackage[T1]{fontenc}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage[caption=false,font=footnotesize]{subfig}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage[colorlinks=true,linkcolor=blue!55!black,citecolor=blue!55!black,urlcolor=blue!55!black]{hyperref}
+
+\definecolor{unapurple}{HTML}{483E8C}
+\definecolor{unablue}{HTML}{1B76D2}
+\definecolor{unacoral}{HTML}{DC8969}
+
+\theoremstyle{plain}
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}{Proposition}
+\newtheorem{lemma}{Lemma}
+\theoremstyle{remark}
+\newtheorem{remark}{Remark}
+
+\newcommand{\vect}[1]{\boldsymbol{#1}}
+\newcommand{\mat}[1]{\boldsymbol{#1}}
+\newcommand{\setS}{\mathcal{S}}
+\newcommand{\OmegaF}{\Omega_{\mathrm{free}}}
+\newcommand{\Ldom}{L_{\mathrm{dom}}}
+\newcommand{\Vfree}{V_{\mathrm{free}}}
+\newcommand{\dsafe}{d_{\mathrm{safe}}}
+\newcommand{\rsafe}{r_{\mathrm{safe}}}
+\newcommand{\amax}{a_{\max}}
+\newcommand{\amaxi}{a_{\max,i}}
+\newcommand{\Fscale}{F_{\mathrm{scale}}}
+\newcommand{\Fscalei}{F_{\mathrm{scale},i}}
+\newcommand{\Rmin}{R_{\min}}
+\newcommand{\pbrk}{\vect{p}^{\mathrm{brk}}}
+\newcommand{\abrk}{\vect{a}^{\mathrm{brk}}}
+\newcommand{\vterm}{v_{\mathrm{term}}}
+\newcommand{\vtermi}{v_{\mathrm{term},i}}
+\newcommand{\vtermk}{v_{\mathrm{term},k}}
+\newcommand{\Rcomm}{R_{\mathrm{comm}}}
+\newcommand{\eps}{\varepsilon}
+
+\begin{document}
+
+\title{Una: A Unified Field--Barrier Control Framework for Cross-Regime Three-Dimensional Multi-UAV Adaptation}
+
+\author{xirhxq%
+\thanks{Manuscript drafted December 2026.
+The author is an independent researcher (e-mail: xirhxq@gmail.com).}%
+\thanks{Source code, benchmark harnesses, figure scripts, and offline media reconstruction assets are hosted at \url{https://github.com/xirhxq/una} under the MITNC-1.0 license.
+This work was produced as an AI-assisted scientific research (AI4S) experiment:
+Gemini~4~Neon assisted algorithm design and formal verification,
+GPT-6.3~Astra produced the vector figures and companion visual media,
+and Gemini~Helium assisted archiving and verification.
+\textcopyright~2026 xirhxq.}}
+
+\markboth{Una Technical Report, December 2026}{xirhxq: Una Unified Field--Barrier Control}
+
+\maketitle
+
+\begin{abstract}
+Multi-rotor swarms operating across real missions must transition between point-to-point deconfliction,
+obstacle-maze navigation,
+ergodic search,
+persistent patrol,
+time-varying formation tracking,
+population changes,
+and herding.
+Existing multi-agent controllers divide sharply into specialized paradigms tailored to individual regimes.
+Switching between them introduces discrete handoffs,
+inconsistent safety margins,
+and task-specific gain retuning.
+This paper presents Una,
+a unified control framework for three-dimensional second-order unmanned aerial vehicles under Euclidean acceleration-ball limits.
+Una decouples declarative task specification from a locked control and safety execution kernel containing no mode switches and no task-level control or safety gains.
+Each task group specifies only a normalized target density,
+a temporal memory forgetting rate,
+and an optional orthogonal circulation field.
+Inside the locked kernel,
+a mass-conserving zero-order-hold forgetting memory spans ergodic averaging and instantaneous tracking.
+A pure Neumann Poisson potential field with a trace-stiffness-scaled damping law eliminates agent-count dilution while recovering baseline critical damping on uniform targets.
+An exact continuous stop-curve second-order cone program combines closed-form cubic root finding,
+one-Lipschitz obstacle branch-and-bound,
+and backup-centered cutting-plane refinement.
+We establish formal properties for memory conservation,
+Poisson well-posedness,
+terminal velocity bounds,
+a planar ring-implosion deceleration ceiling,
+and continuous-time joint invariance of the braking curve.
+Evaluated across 11~tasks,
+10~perturbed seeds,
+and 11~external baselines under identical second-order dynamics and a shared continuous clearance auditor,
+Una is the only framework adapting across every task family with zero solver fallbacks (109/110~adapted,
+0/61{,}610~infeasible steps).
+The centralized exact kernel also achieves zero fallbacks across a separate 170-run,
+34-seed audit spanning 93{,}670~control steps,
+while honestly documenting narrow-regime metrics where specialized baselines excel.
+An optional distributed gossip and edge-consensus alternating direction method of multipliers variant is evaluated separately for local-communication operation.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Multi-UAV systems,
+control barrier functions,
+second-order cone programming,
+ergodic coverage,
+Poisson potential fields,
+distributed control.
+\end{IEEEkeywords}
+
+\section{Introduction}
+\label{sec:intro}
+
+\IEEEPARstart{M}{ulti-agent} aerial systems are routinely expected to execute heterogeneous behaviors within a single deployment.
+A swarm may pass through a narrow aperture,
+disperse to search an unknown cluttered volume,
+patrol prioritized stations persistently,
+track moving formations while vehicles depart or join,
+execute dense antipodal swaps,
+and corral non-cooperative targets.
+Under physical second-order dynamics with bounded Euclidean thrust acceleration,
+delivering reliable behavior across all of these regimes requires resolving both task generation and dynamic safety under a single mathematical structure.
+
+\begin{figure*}[!t]
+\centering
+\subfloat[]{\includegraphics[width=0.31\textwidth]{figures/fig1a_inputs.pdf}\label{fig:overview-a}}%
+\hfill
+\subfloat[]{\includegraphics[width=0.31\textwidth]{figures/fig1b_kernel.pdf}\label{fig:overview-b}}%
+\hfill
+\subfloat[]{\includegraphics[width=0.34\textwidth]{figures/fig1c_matrix.pdf}\label{fig:overview-c}}
+\caption{Overview of the Una framework.
+(a)~Declarative task inputs $(\tilde{\phi}_g, \lambda_g, \boldsymbol{v}_{\mathrm{flux},g})$ occupy a continuous memory axis from ergodic search ($\lambda_g = 0$) through persistent patrol ($0 < \lambda_g < \infty$) to instantaneous formation and swap tasks ($\lambda_g \to \infty$).
+(b)~The locked three-operator execution kernel couples mass-conserving zero-order-hold (ZOH) memory,
+pure Neumann Poisson guidance with trace-stiffness damping,
+and an exact continuous stop-curve second-order cone program (SOCP) with zero mode switches and zero task control or safety gains.
+(c)~Cross-regime adaptability across all 11~tasks and representative external families (each cell shows the best-adapted variant in that family.
+Unshaded borderless cells denote tasks not evaluated for that family,
+and $\star$ marks narrow-regime metrics won by a specialist even when overall adaptation fails,
+such as Lloyd-CVT on static distortion).}
+\label{fig:overview}
+\end{figure*}
+
+The multi-agent control literature has achieved impressive performance inside isolated silos,
+yet each silo relies on incompatible structural assumptions.
+Reactive safety filters such as control barrier functions (CBFs) \cite{wang2017safety,ames2019control,xiao2022high,chen2021guaranteed} and geometric collision avoidance \cite{vandenberg2011reciprocal,zhou2017fast} excel at deconfliction but require external planners,
+hand-tuned time horizons,
+or conservative box approximations that deadlock in dense geometry.
+Ergodic coverage methods \cite{mathew2011metrics,ivic2017ergodicity} achieve strong spatial exploration but lack a unified non-conservative path to tight formation tracking,
+deep non-convex maze traversal,
+or actuator-safe inter-step braking.
+Locational optimization \cite{cortes2004coverage} minimizes static Voronoi distortion yet collapses on dynamic rings and ergodic revisitation.
+Potential-field and flocking rules \cite{khatib1986real,olfatisaber2006flocking} remain fast but incur severe collisions under bounded acceleration.
+Shepherding heuristics \cite{strombom2014solving} target a single behavior using bespoke switching rules.
+
+This fragmentation exposes a fundamental trade-off between specialization and cross-regime adaptability.
+By the logic of no free lunch \cite{wolpert1997no},
+a controller engineered around a single objective or maneuver class can outperform any general-purpose architecture on that narrow metric.
+Conversely,
+engineering a mission by stitching together regime-specific controllers introduces discrete mode switches,
+mismatched constraint formulations,
+and fragile gain tuning at every transition.
+Our goal is not to beat every specialist on its home metric.
+Our goal is to identify a single locked equation that adapts safely across all task families while replacing discrete mode switching with declarative field inputs.
+
+Achieving that goal in three-dimensional (3D) second-order space exposes three structural barriers.
+First,
+\textit{task--time fragmentation} separates instantaneous formation tracking from persistent patrol and infinite-horizon ergodic search.
+Without a single continuous temporal operator preserving probability mass,
+switching between tracking and exploration requires swapping objective functions and resetting filter states.
+Second,
+\textit{geometry--scale coupling} distorts both guidance and damping across task families.
+Screened potential fields decay exponentially inside deep S-shaped mazes,
+normalized per-agent deposition dilutes driving forces as $O(1/N_g)$ in large groups,
+and fixed damping either oscillates on tight formations or overdamps exploration.
+Third,
+\textit{coupled actuator--braking feasibility} breaks naive pairwise safety barriers under bounded Euclidean acceleration balls.
+On a shrinking planar ring of $N$ vehicles,
+the collective chord-closing deceleration is strictly bounded by $2\amax\sin(\pi/N)$,
+which falls below one quarter of the pairwise $2\amax$ assumption at $N = 12$ and triggers irreversible implosion.
+Moreover,
+linearizing a braking trajectory solely around zero acceleration or checking finite samples introduces discrete false rejections and inter-sample penetrations.
+
+To overcome these barriers,
+we introduce Una,
+illustrated in Fig.~\ref{fig:overview}.
+Una separates \textit{what} a swarm should do from \textit{how} it executes and stays safe.
+Every mission is specified declaratively by a triplet $(\tilde{\phi}_g, \lambda_g, \vect{v}_{\mathrm{flux},g})$ giving a normalized target density,
+a forgetting rate in $\mathrm{s}^{-1}$,
+and an optional orthogonal circulation field.
+The execution kernel itself remains strictly locked across all 11~tasks,
+with no mode switches and no task-level control or safety gains.
+The main contributions of this paper are summarized as follows.
+\begin{enumerate}
+\item We formulate a unified declarative-task and locked-kernel architecture coupling a mass-conserving zero-order-hold forgetting memory (Theorem~\ref{thm:memory}) with a pure Neumann Poisson potential field and the \texttt{N\_sqrtConc\_sat} nominal law (Theorem~\ref{thm:poisson}, Proposition~\ref{prop:nsqrt}).
+The nominal law cancels $1/N_g$ dilution,
+derives local damping directly from the trace stiffness identity $\mathrm{tr}(\mat{K}_p) = s_i \omega_0^2 \Vfree (\tilde{\phi}_g - \bar{\rho}_g)$,
+and reduces identically to baseline critical damping $2\omega_0$ on uniform ergodic targets.
+\item We analyze the planar ring-implosion deceleration ceiling (Theorem~\ref{thm:ring}) and introduce an exact continuous stop-curve SOCP filter (\texttt{exact\_stop\_curve.hpp}) combining closed-form cubic root finding,
+one-Lipschitz convex-obstacle branch-and-bound,
+and backup-centered cutting-plane refinement over the exact Euclidean acceleration ball (Theorem~\ref{thm:stopcurve}).
+\item We conduct a reproducible C++20 evaluation against 11~Crossref-verified external baselines across 11~tasks and 10~perturbed seeds using identical second-order dynamics and a shared continuous inter-step clearance auditor.
+We also assess an optional distributed variant using one-hop gossip and edge-consensus alternating direction method of multipliers (ADMM) \cite{boyd2011distributed}.
+\end{enumerate}
+
+The remainder of this paper is organized as follows.
+Section~\ref{sec:related} reviews related work across five literature silos.
+Section~\ref{sec:problem} defines the dynamical model and the boundary between declarative inputs and the locked kernel.
+Section~\ref{sec:method} details the four algorithmic components.
+Section~\ref{sec:theory} presents the formal theorems and implementation remarks.
+Section~\ref{sec:eval} reports the numerical evaluation and honest comparison against specialized baselines.
+Section~\ref{sec:conclusion} concludes the paper.
+
+\section{Related Work}
+\label{sec:related}
+
+Table~\ref{tab:related} compares Una with five representative paradigms in multi-agent control.
+Most frameworks populate one narrow capability block thoroughly while leaving others unsupported,
+which motivates examining cross-regime adaptability alongside single-regime optimality.
+
+\begin{table*}[!t]
+\centering
+\caption{Qualitative capability comparison across multi-agent control paradigms}
+\label{tab:related}
+\begin{tabular}{lccccccc}
+\toprule
+Method family & Representative works & 3D second-order & Exact ball & Unifying temporal & Deep maze & Ergodic / & Cross-regime \\
+ & & dynamics & input limit & memory axis & guidance & patrol tasks & single kernel \\
+\midrule
+Reactive CBFs & \cite{wang2017safety,xiao2022high,chen2021guaranteed} & $\checkmark$ & $\triangle$ & $\times$ & $\times$ & $\times$ & $\times$ \\
+Reciprocal / Voronoi & \cite{vandenberg2011reciprocal,zhou2017fast} & $\triangle$ & $\triangle$ & $\times$ & $\times$ & $\times$ & $\times$ \\
+Potential / Flocking & \cite{khatib1986real,olfatisaber2006flocking} & $\checkmark$ & $\times$ & $\times$ & $\times$ & $\times$ & $\times$ \\
+Ergodic / Potential & \cite{mathew2011metrics,ivic2017ergodicity} & $\triangle$ & $\triangle$ & $\triangle$ & $\triangle$ & $\checkmark$ & $\triangle$ \\
+Voronoi / Shepherding & \cite{cortes2004coverage,strombom2014solving} & $\triangle$ & $\times$ & $\times$ & $\times$ & $\triangle$ & $\times$ \\
+Una (this paper) & Locked kernel & $\checkmark$ & $\checkmark$ & $\checkmark$ & $\checkmark$ & $\checkmark$ & $\checkmark$ \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Reactive Barrier Certificates and Backup Safety Filters}
+
+CBFs synthesize minimally invasive quadratic program (QP) safety filters by enforcing forward invariance of a safe set \cite{ames2019control}.
+For multi-robot systems,
+safety barrier certificates in \cite{wang2017safety} derive pairwise braking conditions under double-integrator dynamics,
+assuming each vehicle can independently contribute its nominal share of maximum deceleration.
+High-order CBFs (HOCBFs) \cite{xiao2022high} generalize invariance conditions to arbitrary relative degree via nested class-$\mathcal{K}$ functions,
+requiring user-selected decay gains that trade responsiveness against conservatism.
+Backup-CBF formulations \cite{gurriet2018towards,chen2021guaranteed} expand feasibility under limited actuation by checking forward invariance along a finite-horizon numerical rollout of a safe backup policy.
+Unlike numerical rollouts that require discrete step choices and suffer from sampling misses between knot points,
+Una exploits the closed-form straight-line braking curve of the second-order ball-bounded integrator to evaluate exact continuous minima analytically.
+
+\subsection{Geometric Collision Avoidance and Artificial Potentials}
+
+Optimal reciprocal collision avoidance (ORCA) \cite{vandenberg2011reciprocal} maps relative velocities into halfspaces parameterized by a prediction horizon $\tau$,
+achieving sub-millisecond deconfliction in open swaps when $\tau$ and tracking response time are well tuned.
+Buffered Voronoi cells (BVC) \cite{zhou2017fast} compute local convex partitions without inter-agent communication,
+but become overly conservative in cluttered 3D passages and deadlocks without symmetry breaking.
+Artificial potential fields (APF) \cite{khatib1986real} and Reynolds-style flocking laws \cite{olfatisaber2006flocking} combine attractive and repulsive terms directly in acceleration space.
+These smooth laws lack hard forward invariance guarantees under tight actuator bounds.
+
+\subsection{Ergodic Coverage, Locational Control, and Harmonic Planning}
+
+Spectral multiscale coverage (SMC) \cite{mathew2011metrics} drives agents down the gradient of a weighted Sobolev-like ergodic metric computed via Fourier coefficients,
+yielding strong infinite-horizon exploration when damping is added.
+Heat equation driven area coverage (HEDAC) \cite{ivic2017ergodicity} replaces spectral modes with a screened Poisson-like diffusion equation over coverage deficits,
+handling complex domains efficiently but suffering exponential attenuation across deep obstacles.
+Harmonic potential planning \cite{connolly1990path} introduced Laplace equations for local-minima-free navigation inside bounded regions.
+Centroidal Voronoi tessellation (CVT) coverage \cite{cortes2004coverage} optimizes static spatial partitioning via Lloyd descent,
+whereas shepherding algorithms \cite{strombom2014solving} alternate collecting and driving heuristics to herd interacting flocks.
+Una bridges these paradigms by pairing an unscreened pure Neumann Poisson equation with a forgetting memory covering both $\lambda_g = 0$ and $\lambda_g \to \infty$,
+embedded inside a certified conic safety filter solved via QOCO \cite{chari2026qoco}.
+
+\section{Problem Formulation and Architectural Decoupling}
+\label{sec:problem}
+
+We consider $N$ unmanned aerial vehicles (UAVs) evolving inside a bounded,
+connected,
+Lipschitz free domain $\OmegaF \subset \mathbb{R}^3$ containing a finite collection of closed convex static obstacles $\mathcal{O}$ and axis-aligned outer box boundaries.
+Each vehicle $i \in \{1, \dots, N\}$ obeys the 3D second-order point-mass dynamics
+\begin{equation}
+\dot{\vect{p}}_i = \vect{v}_i, \qquad \dot{\vect{v}}_i = \vect{a}_i, \qquad \|\vect{a}_i\|_2 \le \amaxi,
+\label{eq:dynamics}
+\end{equation}
+where $\vect{p}_i, \vect{v}_i, \vect{a}_i \in \mathbb{R}^3$ denote position,
+velocity,
+and acceleration,
+and $\amaxi > 0$ is the Euclidean thrust-acceleration limit of vehicle $i$.
+All simulations advance under discrete zero-order hold (ZOH) with fixed step $dt = 0.04$~s.
+Vehicle $i$ must maintain pairwise separation $\|\vect{p}_i - \vect{p}_j\|_2 \ge \dsafe$ for all $j \neq i$,
+obstacle signed distance $d_o(\vect{p}_i) \ge \rsafe$ for all $o \in \mathcal{O}$,
+and wall clearance margin at least $\rsafe$ from the bounding box faces.
+
+To formalize the separation between task intent and execution,
+the swarm is partitioned into $G \ge 1$ task groups,
+with group membership $g(i) \in \{1, \dots, G\}$ that may change dynamically during dropout or join events.
+Every scenario provides only two classes of inputs:
+\begin{enumerate}
+\item \textit{Physical environment constants}:
+the free domain $\OmegaF$,
+characteristic length $\Ldom = \Vfree^{1/3}$ with $\Vfree = \mathrm{Vol}(\OmegaF)$,
+safety radii $\dsafe$ and $\rsafe$,
+acceleration bounds $\amaxi$,
+and control interval $dt$.
+\item \textit{Declarative task triplet per group}:
+a nonnegative target density $\tilde{\phi}_g(\vect{q}, t)$ normalized so that $\int_{\OmegaF} \tilde{\phi}_g(\vect{q}, t)\,dV = 1$,
+a forgetting rate $\lambda_g(t) \in [0, +\infty)$ in $\mathrm{s}^{-1}$,
+and an optional circulation velocity field $\vect{v}_{\mathrm{flux},g}(\vect{p}, t)$.
+\end{enumerate}
+
+The core architectural hypothesis is that one locked execution kernel maps these inputs to feasible accelerations $\vect{a}_1, \dots, \vect{a}_N$ without switching controllers or introducing task-specific control or safety gains.
+Specifically,
+the kernel derives all internal physical scales directly from $(\Ldom, \dsafe, \amaxi)$:
+\begin{equation}
+\begin{aligned}
+\sigma &= \frac{\dsafe}{2}, \qquad & \omega_{0,i} &= \sqrt{\frac{\amaxi}{\Ldom}}, \\
+c_{0,i} &= 2\omega_{0,i}, \qquad & \Fscalei &= \amaxi \Ldom^2.
+\end{aligned}
+\label{eq:scales}
+\end{equation}
+Note that while task specifications themselves contain domain geometry parameters (such as patrol-site weights,
+ring radii,
+or the pushing-arc geometry $(r_{\mathrm{arc}}, w_{\mathrm{hold}})$ that encodes herding inside $(\tilde{\phi}_g, \vect{v}_{\mathrm{flux},g})$),
+the execution kernel contains zero mode switches,
+zero heuristic barrier gains,
+and zero task-dependent tuning parameters.
+All numerical evaluations in this paper operate on the point-mass model~\eqref{eq:dynamics}.
+Attitude inner-loop lags and minimum-thrust non-convexity are analyzed explicitly in Section~\ref{sec:theory}.
+
+\section{Methodology}
+\label{sec:method}
+
+Given the current states $\{(\vect{p}_i, \vect{v}_i)\}_{i=1}^N$ and the declarative task triplet $(\tilde{\phi}_g, \lambda_g, \vect{v}_{\mathrm{flux},g})$,
+each control cycle executes three locked operators sequentially:
+updating each group's forgetting memory,
+computing the nominal acceleration from a pure Neumann Poisson field,
+and projecting the nominal accelerations onto a certified continuous stop-curve SOCP.
+An optional distributed variant replaces centralized coupling with local gossip and edge-consensus ADMM.
+
+\subsection{Mass-Conserving ZOH Forgetting Memory}
+
+To represent infinite-horizon exploration,
+weighted revisitation,
+and instantaneous tracking within a single state equation,
+we seek a normalized historical occupancy density $\bar{\rho}_{\lambda,g}(\vect{q}, t)$ obeying
+\begin{equation}
+\begin{aligned}
+\dot{Z}_g &= 1 - \lambda_g(t) Z_g, \qquad Z_g(0) = 0, \\
+Z_g \partial_t \bar{\rho}_{\lambda,g} &= \rho_g - \bar{\rho}_{\lambda,g},
+\end{aligned}
+\label{eq:memory-ode}
+\end{equation}
+where $\rho_g(\vect{q}, t) = \frac{1}{N_g}\sum_{i \in \mathcal{I}_g} K_\sigma(\vect{q} - \vect{p}_i(t))$ is the instantaneous normalized Gaussian occupancy deposited by the $N_g = |\mathcal{I}_g|$ vehicles in group $g$ onto the free voxels $\mathcal{V}_{\mathrm{free}}$ (each kernel truncated and normalized individually to unit discrete mass over $\mathcal{V}_{\mathrm{free}}$).
+
+Under piecewise-constant $\lambda_k = \lambda_g(t_k)$ and $\rho^k = \rho_g(\cdot, t_k)$ on $[t_{k-1}, t_k]$ of length $dt$,
+we evaluate the exact ZOH update rather than lagging $Z^{k-1}$ in the mixing weight.
+For $\lambda_k \ge 10^4~\mathrm{s}^{-1}$,
+we set $Z^k = 0$ and $\bar{\rho}^k = \rho^k$.
+For $\lambda_k \le 0$,
+we set $w_{\mathrm{new}} = dt$,
+$Z^k = Z^{k-1} + dt$,
+and $\eta_k = w_{\mathrm{new}} / Z^k$.
+For $0 < \lambda_k < 10^4~\mathrm{s}^{-1}$,
+we compute
+\begin{equation}
+\begin{aligned}
+w_{\mathrm{new}} &= \frac{1 - e^{-\lambda_k dt}}{\lambda_k}, \\
+Z^k &= Z^{k-1} e^{-\lambda_k dt} + w_{\mathrm{new}}, \qquad \eta_k = \frac{w_{\mathrm{new}}}{Z^k},
+\end{aligned}
+\label{eq:zoh-update}
+\end{equation}
+and update $\bar{\rho}^k = (1 - \eta_k)\bar{\rho}^{k-1} + \eta_k \rho^k$.
+Setting $k = 0$ corresponds to $Z^{-1} = 0$,
+which yields $\eta_0 = 1$ and $\bar{\rho}^0 = \rho^0$.
+Unlike a lagged backward-Euler weight $dt/(Z^{k-1}+dt)$,
+which deviates by up to $0.197$ in steady state at $\lambda_k = 80~\mathrm{s}^{-1}$ and $dt = 0.04$~s,
+the exact ZOH formula~\eqref{eq:zoh-update} preserves continuous-time equivalence up to machine precision while keeping $\eta_k \in (0, 1]$.
+
+\subsection{Pure Neumann Poisson Field and \texttt{N\_sqrtConc\_sat} Law}
+
+Given the normalized target $\tilde{\phi}_g$ and historical occupancy $\bar{\rho}_{\lambda,g}$,
+we seek a zero-mean potential $\psi_g$ whose gradient directs group $g$ from over-visited regions toward under-covered regions across arbitrary non-convex obstacles.
+We solve the pure Neumann Poisson boundary-value problem
+\begin{equation}
+\begin{aligned}
+-\Delta \psi_g &= \tilde{\phi}_g - \bar{\rho}_{\lambda,g} \;\text{ in }\OmegaF, \\
+\partial_n \psi_g &= 0 \;\text{ on }\partial\OmegaF, \qquad \int_{\OmegaF} \psi_g\,dV = 0,
+\end{aligned}
+\label{eq:poisson}
+\end{equation}
+discretized via a symmetric positive semidefinite seven-point finite-difference Laplacian on the active free-voxel graph and solved using Jacobi-preconditioned conjugate gradients (PCG).
+In online unknown-maze scenarios,
+the grid dynamically updates its free-voxel mask and graph topology whenever obstacles enter sensing range.
+The associated distribution error energy is
+\begin{equation}
+E_g = \frac{1}{2} \int_{\OmegaF} (\tilde{\phi}_g - \bar{\rho}_{\lambda,g})\,\psi_g\,dV = \frac{1}{2}\|\nabla \psi_g\|_{L^2(\OmegaF)}^2 \ge 0.
+\label{eq:energy}
+\end{equation}
+
+To convert $\nabla\psi_g$ into a bounded nominal acceleration without introducing heuristic gains,
+we apply the \texttt{N\_sqrtConc\_sat} law.
+First,
+we scale the Poisson force by the effective group count $n_{\mathrm{eff},i}$ (equal to $N_g$ in the centralized kernel and the one-hop same-group neighbor count $|\mathcal{N}_i|$ under local gossip) to counteract the $1/N_g$ deposition dilution,
+and saturate the driving term inside the acceleration ball before applying damping:
+\begin{equation}
+\begin{aligned}
+\vect{f}_{\mathrm{pois},i} &= n_{\mathrm{eff},i}\,\Fscalei\,\nabla\psi_g(\vect{p}_i), \\
+s_i &= \min\!\left(1, \frac{\amaxi}{\|\vect{f}_{\mathrm{pois},i}\|_2}\right),
+\end{aligned}
+\label{eq:fsat}
+\end{equation}
+yielding $\vect{f}_{\mathrm{drv},i} = s_i \vect{f}_{\mathrm{pois},i}$.
+Second,
+we project the optional circulation vector $\vect{v}_{\mathrm{flux},g}(\vect{p}_i, t)$ orthogonally to $\vect{v}_i$ via a gyroscopic term
+\begin{equation}
+\vect{f}_{\mathrm{gyro},i} = \omega_{0,i}\big(\vect{v}_{\mathrm{flux},g} - (\vect{v}_{\mathrm{flux},g}\cdot\hat{\vect{v}}_i)\hat{\vect{v}}_i\big)\min(\|\vect{v}_i\|_2, 1),
+\label{eq:fgyro}
+\end{equation}
+where $\hat{\vect{v}}_i = \vect{v}_i/\|\vect{v}_i\|_2$ for $\|\vect{v}_i\|_2 > 10^{-4}$ and $\hat{\vect{v}}_i = \vect{0}$ otherwise.
+Third,
+we derive the local critical damping directly from the trace of the saturated Poisson stiffness matrix (justified in Proposition~\ref{prop:nsqrt}):
+\begin{equation}
+\begin{aligned}
+c_{\mathrm{loc},i} &= 2\omega_{0,i}\sqrt{\max\!\big(1,\; s_i \Vfree \tilde{\phi}_g(\vect{p}_i)\big)}, \\
+\vect{a}_{\mathrm{nom},i} &= \vect{f}_{\mathrm{drv},i} + \vect{f}_{\mathrm{gyro},i} - c_{\mathrm{loc},i}\vect{v}_i.
+\end{aligned}
+\label{eq:anom}
+\end{equation}
+On uniform ergodic targets ($\tilde{\phi}_g \equiv 1/\Vfree$),
+$s_i \Vfree \tilde{\phi}_g(\vect{p}_i) = s_i \le 1$,
+so $c_{\mathrm{loc},i}$ reduces identically to $2\omega_{0,i}$.
+
+\subsection{Exact Continuous Stop-Curve SOCP}
+
+Given $\vect{a}_{\mathrm{nom}} = (\vect{a}_{\mathrm{nom},1}, \dots, \vect{a}_{\mathrm{nom},N})$,
+we seek the closest dynamically feasible acceleration vector $\vect{a}$ that keeps every vehicle collision-free both during the next step $[0, dt]$ and along the entire infinite-horizon braking tail $[dt, \infty)$.
+For each vehicle $i$,
+define its braking duration $t_i(\vect{v}_i) = \|\vect{v}_i\|_2 / \amaxi$,
+clamped time $\tau_i(t, \vect{v}_i) = \min(t, t_i(\vect{v}_i))$,
+and closed-form straight-line braking curve
+\begin{equation}
+\pbrk_i(t; \vect{p}_i, \vect{v}_i) = \vect{p}_i + \tau_i \vect{v}_i - \frac{1}{2}\tau_i^2 \amaxi \hat{\vect{v}}_i, \qquad t \ge 0,
+\label{eq:brk}
+\end{equation}
+with $\pbrk_i(t; \vect{p}_i, \vect{0}) \equiv \vect{p}_i$.
+Propagating $(\vect{p}_i, \vect{v}_i)$ over one step with constant acceleration $\vect{a}_i$ produces $(\vect{p}_i^+(\vect{a}_i), \vect{v}_i^+(\vect{a}_i)) = (\vect{p}_i + \vect{v}_i dt + \frac{1}{2}\vect{a}_i dt^2, \vect{v}_i + \vect{a}_i dt)$.
+The exact continuous safety filter solves
+\begin{equation}
+\begin{aligned}
+\min_{\vect{a}_1, \dots, \vect{a}_N} \;& \frac{1}{2}\sum_{i=1}^N \|\vect{a}_i - \vect{a}_{\mathrm{nom},i}\|_2^2 \\
+\text{s.t.} \;& \|\vect{a}_i\|_2 \le \amaxi, \quad \forall i, \\
+& \min_{t \in [0, dt]} \|\vect{p}_{ij}(t)\|_2 \ge \dsafe, \quad \forall i < j, \\
+& \min_{t \ge 0} \|\pbrk_i(t; \vect{p}_i^+, \vect{v}_i^+) - \pbrk_j(t; \vect{p}_j^+, \vect{v}_j^+)\|_2 \\
+& \qquad \ge \dsafe, \quad \forall i < j, \\
+& \min_{t \in [0, dt]} d_o(\vect{p}_i(t)) \ge \rsafe, \quad \forall i, o, \\
+& \min_{t \ge 0} d_o(\pbrk_i(t; \vect{p}_i^+, \vect{v}_i^+)) \ge \rsafe, \quad \forall i, o,
+\end{aligned}
+\label{eq:socp-ideal}
+\end{equation}
+together with the corresponding bounding-box wall constraints.
+Notice that the Euclidean acceleration ball $\|\vect{a}_i\|_2 \le \amaxi$ is the sole non-polyhedral constraint in~\eqref{eq:socp-ideal}.
+All linearized safety rows are linear halfspaces,
+yielding a native quadratic-objective SOCP solved via embedded ANSI-C QOCO~v0.3.2 \cite{chari2026qoco}.
+
+To eliminate both finite-sample misses and the $O(dt^2)$ false rejections caused by single-shot linearization around $\vect{a}_{\mathrm{ref}} = \vect{0}$,
+the exact kernel (\texttt{exact\_stop\_curve.hpp}) implements a closed-loop cutting-plane procedure:
+\begin{enumerate}
+\item \textit{Closed-form pairwise minimization}:
+On $[0, dt]$ and on the three piecewise-quadratic braking intervals $[0, t_{\min}]$,
+$[t_{\min}, t_{\max}]$,
+and $[t_{\max}, \infty)$,
+the squared pair separation is a quartic polynomial whose derivative is cubic.
+We compute all real critical points inside each interval in closed form via Cardano and trigonometric formulas polished by three Newton steps.
+\item \textit{Certified obstacle and wall minimization}:
+Because every obstacle signed distance $d_o$ is one-Lipschitz,
+branch-and-bound using the second-order Taylor arc bound $d_o(\vect{p}(t_m)) - (\|\vect{v}(t_m)\|_2 \Delta + \frac{1}{2}\|\vect{a}\|_2 \Delta^2)$ locates the global arc minimum to $10^{-7}$~m precision.
+Affine wall margins check endpoints and the exact parabolic vertex.
+\item \textit{Sequential cutting planes and backup refresh}:
+We initially linearize around $\vect{a}_{\mathrm{ref}} = \vect{0}$ and solve the coupled SOCP.
+We then audit the exact continuous clearances over $[0, dt] \cup [dt, \infty)$ against tolerance $\eps_{\mathrm{cert}} = 10^{-5}$~m.
+Whenever a violation exists,
+we append the exact supporting halfspace at the violating time $t^*$ and re-solve for up to $6$~rounds.
+If stacked cuts generated around different reference points conflict and return infeasible,
+we discard the conflicted stack and refresh all active cuts cleanly around the zero-overshoot discrete backup acceleration
+\begin{equation}
+\abrk_i = -\min\!\left(\amaxi,\; \frac{\|\vect{v}_i\|_2}{dt}\right)\hat{\vect{v}}_i.
+\label{eq:abrk-disc}
+\end{equation}
+A 16-step convex bisection along $[\abrk, \vect{a}]$ serves purely as a safeguard.
+\end{enumerate}
+
+\subsection{Optional Distributed Variant: Gossip and Edge-ADMM}
+
+For operation without a central solver,
+Una supports a localized variant evaluated separately from the centralized exact kernel.
+Each vehicle $i$ maintains a local memory field $\bar{\rho}_i$,
+performs one-hop gossip averaging with same-group neighbors within communication radius $\Rcomm$,
+and solves its own local Neumann Poisson problem.
+In the safety layer,
+each pairwise constraint is decoupled into a 6D edge consensus variable $(\vect{z}_{ij,i}, \vect{z}_{ij,j})$ projected in closed form onto the shared linearized halfspace,
+while each vehicle solves a 3D local ball-and-obstacle SOCP via QOCO \cite{boyd2011distributed}.
+We compare cold-started standard ADMM,
+warm-started ADMM with fixed penalty $\rho = 1$,
+and per-edge adaptive penalty scaling (\texttt{warm\_edge}) optionally augmented with the $O(dt^2)$ margin $\frac{1}{2}(a_{\max,i} + a_{\max,j})dt^2$ (for pairs) and $\frac{1}{2}\amaxi dt^2$ (for obstacles).
+When the independent local projection satisfies all neighbor edges (which occurs on most steps),
+zero ADMM communication rounds are executed.
+
+\section{Theoretical Analysis}
+\label{sec:theory}
+
+We now establish the formal properties underlying the three locked operators and document exact mathematical boundaries as remarks.
+Full step-by-step algebraic derivations accompany the repository proof draft.
+
+\begin{theorem}[Forgetting Memory Representation and Conservation]
+\label{thm:memory}
+Suppose $\lambda : [0, \infty) \to [0, \infty)$ is locally integrable and $\rho(\vect{q}, s) \ge 0$ satisfies $\int_{\OmegaF} \rho(\vect{q}, s)\,dV = 1$ for almost every $s \ge 0$.
+Define $\Lambda(t) = \int_0^t \lambda(u)\,du$ and $w(t, s) = \exp(-(\Lambda(t) - \Lambda(s)))$.
+Then for all $t > 0$,
+ODE~\eqref{eq:memory-ode} admits the unique Carath\'eodory solution satisfying $\lim_{t \to 0^+} Z(t)\bar{\rho}_\lambda(\vect{q}, t) = 0$:
+\begin{equation}
+\begin{aligned}
+Z(t) &= \int_0^t w(t, s)\,ds > 0, \\
+\bar{\rho}_\lambda(\vect{q}, t) &= \int_0^t \frac{w(t, s)}{Z(t)}\,\rho(\vect{q}, s)\,ds.
+\end{aligned}
+\end{equation}
+Consequently,
+$\bar{\rho}_\lambda(\vect{q}, t) \ge 0$ almost everywhere and $\int_{\OmegaF} \bar{\rho}_\lambda(\vect{q}, t)\,dV = 1$ for all $t > 0$.
+For constant $\lambda = 0$,
+$\bar{\rho}_0$ recovers the exact ergodic time average $\frac{1}{t}\int_0^t \rho(\vect{q}, s)\,ds$.
+For constant $\lambda > 0$ and any $t > 0$ where $s \mapsto \rho(\cdot, s)$ is left-continuous in $L^1(\OmegaF)$,
+$\lim_{\lambda \to +\infty} \|\bar{\rho}_\lambda(\cdot, t) - \rho(\cdot, t)\|_{L^1(\OmegaF)} = 0$.
+Moreover,
+the discrete ZOH update~\eqref{eq:zoh-update} yields $\eta_k \in (0, 1]$,
+preserving nonnegativity and unit discrete mass inductively at every step.
+\end{theorem}
+
+\begin{proof}
+Multiplying $\dot{Z} + \lambda Z = 1$ and $Z\partial_t\bar{\rho}_\lambda = \rho - \bar{\rho}_\lambda$ by the strictly positive integrating factor $e^{\Lambda(t)}$ yields $\frac{d}{dt}(e^{\Lambda} Z) = e^{\Lambda}$ and $\frac{d}{dt}(e^{\Lambda} Z \bar{\rho}_\lambda) = e^{\Lambda}\rho$.
+Integrating from $0$ to $t$ with $Z(0) = 0$ and $\lim_{t \to 0^+} Z\bar{\rho}_\lambda = 0$ gives the stated integral kernel representation and uniqueness.
+Since $K(t, s) = w(t, s)/Z(t) > 0$ satisfies $\int_0^t K(t, s)\,ds = 1$,
+Tonelli's theorem implies $\int_{\OmegaF} \bar{\rho}_\lambda\,dV = 1$.
+For constant $\lambda > 0$ and any $\delta \in (0, t)$,
+the tail weight on $[0, t - \delta]$ is $(e^{-\lambda\delta} - e^{-\lambda t})/(1 - e^{-\lambda t}) \to 0$ as $\lambda \to +\infty$,
+and Minkowski's integral inequality completes the $L^1$ convergence bound.
+In discrete time,
+$w_{\mathrm{new}} \ge 0$ and $Z^{k-1} \ge 0$ imply $\eta_k = w_{\mathrm{new}}/Z^k \in (0, 1]$,
+so $\bar{\rho}^k$ is a convex combination of unit-mass nonnegative fields.
+\end{proof}
+
+\begin{theorem}[Neumann Poisson Well-Posedness and Terminal Velocity Bound]
+\label{thm:poisson}
+Let $\OmegaF \subset \mathbb{R}^3$ be a bounded connected Lipschitz domain with $\tilde{\phi}, \bar{\rho}_\lambda \in L^2(\OmegaF)$ each integrating to unity.
+Then the pure Neumann problem~\eqref{eq:poisson} satisfies compatibility $\int_{\OmegaF}(\tilde{\phi} - \bar{\rho}_\lambda)\,dV = 0$ and admits a unique weak solution $\psi \in H^1_\diamond(\OmegaF) = \{u \in H^1(\OmegaF) : \int_{\OmegaF} u\,dV = 0\}$,
+with energy identity $E = \frac{1}{2}\|\nabla\psi\|_{L^2}^2 = \frac{1}{2}\|\tilde{\phi} - \bar{\rho}_\lambda\|_{\dot{H}^{-1}_N}^2 \ge 0$.
+Furthermore,
+under the nominal law~\eqref{eq:fsat}--\eqref{eq:anom} without safety-filter intervention,
+the velocity ball $\{\vect{v}_i : \|\vect{v}_i\|_2 \le \vtermi\}$ with
+\begin{equation}
+\vtermi = \frac{\amaxi}{2\omega_{0,i}} = \frac{1}{2}\sqrt{\amaxi \Ldom}
+\label{eq:vterm}
+\end{equation}
+is positively invariant,
+and its straight-line stopping distance satisfies $s_{\mathrm{term},i} = \vtermi^2 / (2\amaxi) = \Ldom / 8$.
+\end{theorem}
+
+\begin{proof}
+By the Poincar\'e--Wirtinger inequality on the bounded connected Lipschitz domain $\OmegaF$,
+the bilinear form $a(u, v) = \int_{\OmegaF} \nabla u \cdot \nabla v\,dV$ is coercive on the closed subspace $H^1_\diamond(\OmegaF)$,
+so the Lax--Milgram theorem guarantees a unique weak solution $\psi \in H^1_\diamond(\OmegaF)$.
+Compatibility extends the weak identity to all $v \in H^1(\OmegaF)$,
+and setting $v = \psi$ gives $E = \frac{1}{2}\|\nabla\psi\|_{L^2}^2$.
+For the nominal velocity bound,
+note that $\|\vect{f}_{\mathrm{drv},i}\|_2 \le \amaxi$,
+$\vect{f}_{\mathrm{gyro},i} \cdot \vect{v}_i = 0$ for $\|\vect{v}_i\|_2 > 10^{-4}$,
+and $c_{\mathrm{loc},i} \ge 2\omega_{0,i}$ everywhere.
+Hence,
+whenever $\|\vect{v}_i\|_2 > 10^{-4}$,
+$\frac{d}{dt}\|\vect{v}_i\|_2 = \hat{\vect{v}}_i\cdot\vect{f}_{\mathrm{drv},i} - c_{\mathrm{loc},i}\|\vect{v}_i\|_2 \le \amaxi - 2\omega_{0,i}\|\vect{v}_i\|_2$.
+Gr\"onwall's inequality establishes positive invariance of $\{\|\vect{v}_i\|_2 \le \vtermi\}$,
+and direct substitution yields $s_{\mathrm{term},i} = \Ldom / 8$.
+\end{proof}
+
+\begin{proposition}[Trace-Stiffness Identity for \texttt{N\_sqrtConc\_sat}]
+\label{prop:nsqrt}
+Under $-\Delta\psi_g = \tilde{\phi}_g - \bar{\rho}_g$,
+$\Fscale = \amax \Ldom^2$,
+$\Vfree = \Ldom^3$,
+and $\omega_0^2 = \amax / \Ldom$,
+the frozen saturated position stiffness matrix $\mat{K}_p = s_i \Fscale \nabla^2\psi_g$ obeys the exact dimension-free identity
+\begin{equation}
+\mathrm{tr}(\mat{K}_p) = s_i \Fscale (-\Delta\psi_g) = s_i \omega_0^2 \Vfree (\tilde{\phi}_g - \bar{\rho}_g).
+\label{eq:trace-stiffness}
+\end{equation}
+Dropping the nonnegative term $\bar{\rho}_g$ and taking the upper envelope with the domain-scale baseline $\omega_0^2$ produces $\omega_{\mathrm{loc}}^2 = \omega_0^2 \max(1, s_i \Vfree \tilde{\phi}_g(\vect{p}_i))$ and critical damping $c_{\mathrm{loc},i} = 2\omega_{\mathrm{loc},i}$,
+requiring no codimension-dependent constants and recovering $2\omega_0$ identically when $\tilde{\phi}_g \equiv 1/\Vfree$.
+\end{proposition}
+
+\begin{remark}[Non-Conservativity and Energy Boundaries]
+\label{rem:noncons}
+Vector-norm saturation $s_i < 1$ yields $\nabla \times \vect{f}_{\mathrm{drv},i} \neq \vect{0}$ in general,
+so global Lyapunov monotonicity for the frozen Hamiltonian $H = \frac{1}{2}\|\vect{v}\|_2^2 - \Fscale\psi$ is only guaranteed inside the unsaturated region (or under a global scalar saturation $s_{\mathrm{glob}}$,
+which severely stalls peaked tasks in Section~\ref{sec:eval}).
+Likewise,
+taking the full trace $\mathrm{tr}(\mat{K}_p)$ slightly overdamps codimension-3 Gaussian peaks (where single-axis stiffness is roughly $\frac{1}{3}\mathrm{tr}(\mat{K}_p)$),
+and for $0 < \|\vect{v}_i\|_2 \le 10^{-4}$ the gyroscopic cutoff introduces negligible power bounded by $10^{-8}\omega_{0,i}\|\vect{v}_{\mathrm{flux},g}\|_2$.
+The discrete CG shift $\eps I$ ($\eps = 10^{-8}$) adds a mild screening perturbation $\eps/\mu_m$ on nonzero Laplacian modes $\mu_m$.
+Under non-uniform gossip graphs,
+row-stochastic averaging preserves unit mass per agent without preserving global mean equality.
+\end{remark}
+
+\begin{theorem}[Planar Ring-Implosion Deceleration Ceiling]
+\label{thm:ring}
+Suppose $N \ge 3$ vehicles lie uniformly on a 3D tilted circle of radius $R > 0$ centered at $\vect{c}$,
+with vertices $\vect{p}_i = \vect{c} + R\vect{u}_i$,
+unit radial vectors $\vect{u}_i = \mat{Q}[\cos(2\pi i/N), \sin(2\pi i/N), 0]^\top$ ($\mat{Q} \in SO(3)$),
+safe distance $\dsafe > 0$,
+and $\|\vect{a}_i\|_2 \le \amax$.
+Let $\vect{n}_{i,i+1} = (\vect{p}_i - \vect{p}_{i+1})/\|\vect{p}_i - \vect{p}_{i+1}\|_2$ be adjacent unit chord normals (indices modulo $N$).
+Then:
+\begin{enumerate}
+\item The minimum feasible radius is $\Rmin = \dsafe / (2\sin(\pi/N))$.
+\item For any 3D acceleration choice satisfying $\|\vect{a}_i\|_2 \le \amax$,
+\begin{equation}
+\min_{0 \le i < N} \vect{n}_{i,i+1}^\top (\vect{a}_i - \vect{a}_{i+1}) \le 2\amax \sin\!\left(\frac{\pi}{N}\right).
+\label{eq:ring-ceil}
+\end{equation}
+In particular,
+$2\amax\sin(\pi/N) < 2\amax$ holds for all $N \ge 3$,
+and $2\amax\sin(\pi/N) < \amax$ holds for all $N \ge 7$.
+\item For inward radial motion at speed $v_{\mathrm{rad}} = -\dot{R} > 0$,
+the earliest physical braking radius is $R_{\mathrm{brake}}^{\mathrm{ring}} = \Rmin + v_{\mathrm{rad}}^2 / (2\amax)$,
+whereas a naive pairwise barrier assuming $2\amax$ triggers only at $R_{\mathrm{brake}}^{\mathrm{pair}} = \Rmin + v_{\mathrm{rad}}^2\sin(\pi/N)/(2\amax) < R_{\mathrm{brake}}^{\mathrm{ring}}$.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+Because $\mat{Q} \in SO(3)$ preserves distances,
+the shortest chord connects adjacent vertices with length $2R\sin(\pi/N)$,
+yielding $\Rmin$.
+Re-indexing the cyclic sum gives $\sum_{i=0}^{N-1} \vect{n}_{i,i+1}^\top(\vect{a}_i - \vect{a}_{i+1}) = \sum_{k=0}^{N-1} (\vect{n}_{k,k+1} + \vect{n}_{k,k-1})^\top \vect{a}_k$.
+Using $\vect{u}_{k+1} + \vect{u}_{k-1} = 2\cos(2\pi/N)\vect{u}_k$ and $1 - \cos(2\pi/N) = 2\sin^2(\pi/N)$,
+we obtain $\vect{n}_{k,k+1} + \vect{n}_{k,k-1} = 2\sin(\pi/N)\vect{u}_k$.
+Applying Cauchy--Schwarz and bounding the minimum by the mean establishes~\eqref{eq:ring-ceil}.
+Since $\sin(\pi/3) = \sqrt{3}/2 < 1$ and $\sin(\pi/6) = 1/2$,
+the strict inequalities follow immediately.
+Integrating $\frac{d}{dt}(\dot{R}^2) \ge 2\amax\dot{R}$ to rest yields $R_{\mathrm{brake}}^{\mathrm{ring}}$,
+while substituting $h = 2(R - \Rmin)\sin(\pi/N)$,
+$v_c = 2v_{\mathrm{rad}}\sin(\pi/N)$,
+and $a_{\mathrm{eff}} = 2\amax$ into $h \ge v_c^2 / (2a_{\mathrm{eff}})$ yields $R_{\mathrm{brake}}^{\mathrm{pair}}$.
+\end{proof}
+
+At the benchmark configuration $N = 12$,
+$\dsafe = 0.72$~m,
+$\amax = 4.5~\mathrm{m/s}^2$,
+and $v_{\mathrm{rad}} = 2.66~\mathrm{m/s}$,
+$\sin(\pi/12) \approx 0.2588$ (25.88\% of $2\amax$),
+$\Rmin = 1.391$~m,
+$R_{\mathrm{brake}}^{\mathrm{ring}} = 2.177$~m,
+and $R_{\mathrm{brake}}^{\mathrm{pair}} = 1.594$~m.
+A pairwise barrier delays braking by $0.583$~m,
+requiring an infeasible $17.39~\mathrm{m/s}^2$ radial deceleration once the ring contracts past $1.59$~m.
+By contrast,
+a lookahead stop-curve filter breaks planar symmetry into 3D staggered layers before the chord ceiling is hit.
+
+\begin{theorem}[Stop-Curve Regularity and Joint Forward Invariance]
+\label{thm:stopcurve}
+Define the continuous-time joint safe set
+\begin{equation}
+\begin{aligned}
+\setS = \{(\vect{p}, \vect{v}) \in \mathbb{R}^{6N} :\;
+& \|\pbrk_i(t) - \pbrk_j(t)\|_2 \ge \dsafe, \; \forall i<j, \\
+& d_o(\pbrk_i(t)) \ge \rsafe, \; \forall i, o\in\mathcal{O}, \; t\ge 0\}.
+\end{aligned}
+\label{eq:safe-set}
+\end{equation}
+with $\mathcal{O}$ consisting of closed convex obstacles and outer halfspaces.
+Then:
+\begin{enumerate}
+\item The map $(t, \vect{p}, \vect{v}) \mapsto \pbrk(t; \vect{p}, \vect{v})$ is jointly $C^1$ and globally $C^{1,1}$ in $\vect{v}$ (Lipschitz constant $1/\amax$),
+with symmetric positive semidefinite velocity Jacobian $\mat{J}_v(t, \vect{v}) = \partial_{\vect{v}} \pbrk$ obeying $0 \preceq \mat{J}_v(t, \vect{v}) \preceq \min(t, \|\vect{v}\|_2/\amax)\mat{I}_3$ everywhere and $\mat{J}_v(t, \vect{0}) = \mat{0}$.
+\item The continuous-time backup law $\vect{a}_i^*(\vect{v}_i) = -\amaxi\hat{\vect{v}}_i$ (and $\vect{0}$ at rest) is input-feasible and satisfies the exact semigroup shift $\pbrk_i(t; \vect{p}_i(s), \vect{v}_i(s)) = \pbrk_i(t+s; \vect{p}_i, \vect{v}_i)$ for all $s, t \ge 0$.
+Hence $\setS$ is jointly forward invariant under $\vect{a}^*$,
+and every state in $\setS$ admits a feasible safe continuation (recursive feasibility).
+\item For any closed convex obstacle $O$ and exterior point $\vect{x} \notin O$ with outward unit normal $\vect{g} = \nabla d_O(\vect{x})$,
+$d_O(\vect{x}') \ge d_O(\vect{x}) + \vect{g}^\top(\vect{x}' - \vect{x})$ holds for all $\vect{x}' \in \mathbb{R}^3$,
+so every linearized obstacle constraint is a globally conservative inner approximation.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+Differentiating~\eqref{eq:brk} yields $\mat{J}_v = (t - \frac{\amax t^2}{2\|\vect{v}\|_2})\mat{I}_3 + \frac{\amax t^2}{2\|\vect{v}\|_2}\hat{\vect{v}}\hat{\vect{v}}^\top$ for $t < t_i$ and $\mat{J}_v = \frac{\|\vect{v}\|_2}{2\amax}(\mat{I}_3 + \hat{\vect{v}}\hat{\vect{v}}^\top)$ for $t \ge t_i$.
+Both limits match at $t = t_i$,
+eigenvalues lie in $[0, \min(t, \|\vect{v}\|_2/\amax)]$,
+and $\|\pbrk(t; \vect{p}, \vect{h}) - \pbrk(t; \vect{p}, \vect{0})\|_2 = \|\vect{h}\|_2^2/(2\amax) = o(\|\vect{h}\|_2)$ establishes Fr\'echet differentiability at $\vect{v} = \vect{0}$.
+Directionally differentiating $\mat{J}_v$ on both sides of the sphere $\|\vect{v}\|_2 = \amax t$ bounds the operator norm by $1/\amax$ everywhere,
+giving $C^{1,1}$ continuity.
+For the semigroup property,
+$\vect{v}_i(s)$ preserves direction $\hat{\vect{v}}_i$ for $s < t_i$ and satisfies $s + \min(t, t_i - s) = \min(t+s, t_i)$,
+so algebraic expansion recovers $\pbrk_i(t+s; \vect{p}_i, \vect{v}_i)$.
+Because $t + s \ge 0$,
+membership in $\setS$ at time $0$ implies membership at every $s \ge 0$,
+and setting $t = 0$ ensures instantaneous safety.
+Finally,
+the projection variational inequality for closed convex $O$ yields $\vect{g}^\top(\vect{y} - \vect{q}^*) \le 0$ for all $\vect{y} \in O$,
+which directly implies the global signed-distance lower bound for both exterior and interior $\vect{x}'$.
+\end{proof}
+
+\begin{remark}[Discrete ZOH Micro-Gap, Communication, Quadrotor Thrust, and Connectivity]
+\label{rem:gaps}
+Four exact implementation boundaries distinguish discrete or extended systems from Theorem~\ref{thm:stopcurve}.
+First,
+when $0 < \|\vect{v}_i\|_2 < \amaxi dt$,
+the discrete zero-overshoot backup action~\eqref{eq:abrk-disc} travels $\frac{1}{2}\|\vect{v}_i\|_2 dt$ over one ZOH step versus $\frac{\|\vect{v}_i\|_2^2}{2\amaxi}$ under continuous braking,
+creating a maximum overshoot of $\frac{1}{8}\amaxi dt^2$ ($0.9$~mm at $\amax = 4.5~\mathrm{m/s}^2$, $dt = 0.04$~s).
+This explains why an undamped bang-bang baseline hitting a wall incurs a small violation while all damped Una runs stay within the $0.03$~mm audit tolerance.
+Second,
+under finite communication radius $\Rcomm$ and velocity bound $\vterm$,
+zero missed braking conflicts requires $\Rcomm \ge \dsafe + \vterm^2/\amax = \dsafe + \Ldom/4$ in continuous time,
+and $\Rcomm \ge \dsafe + \sum_{k \in \{i,j\}}(\vtermk^2/(2a_{\max,k}) + 2\vtermk dt + a_{\max,k} dt^2)$ with one-step actuation delay (around $3.45$--$3.70$~m on our domains).
+Third,
+for a real quadrotor with thrust bounds $T_{\min} \le \|m(\vect{a}+g\vect{e}_3)\|_2 \le T_{\max}$ and tilt limit $\theta_{\max} \in (0, \pi/2)$,
+the lower-thrust complement is non-convex.
+Replacing it with the linear halfspace $a_z + g \ge T_{\min}/m$ restores convexity,
+and reusing the omnidirectional braking backup requires shrinking $\amax$ to the inscribed-ball radius $a_{\mathrm{in}} = \min(T_{\max}/m - g, g - T_{\min}/m, g\sin\theta_{\max})$,
+omitting finite attitude-rate bandwidth.
+Fourth,
+enforcing algebraic connectivity $\lambda_2(L(\vect{p})) \ge \lambda_{2,\eps}$ lacks differentiability at repeated eigenvalues,
+omits the second-order Hessian term $\vect{v}^\top \nabla^2\lambda_2 \vect{v}$ in standard linearized forms,
+and can directly conflict with obstacle avoidance in $\setS$.
+\end{remark}
+
+\section{Numerical Evaluation}
+\label{sec:eval}
+
+We evaluate Una in a standalone C++20 engine linking static ANSI-C QOCO~v0.3.2 \cite{chari2026qoco} with zero Python runtime or Eigen dependencies.
+All comparisons execute under identical dynamics~\eqref{eq:dynamics},
+step size $dt = 0.04$~s,
+obstacle geometry,
+initial states,
+and the same exact continuous inter-step clearance auditor over $[0, dt]$.
+Table~\ref{tab:tasks} summarizes the 11~benchmark scenarios spanning navigation,
+dense antipodal swaps,
+ergodic coverage,
+persistent patrol,
+time-varying choreography,
+dynamic population changes,
+heterogeneous thrust limits,
+and 3D herding.
+The default \texttt{grand\_choreography} task uses a $C^1$ smooth velocity ramp on its moving-ring phase (\texttt{0.65\_smooth}, peak speed $1.58~\mathrm{m/s}$, peak acceleration $1.00~\mathrm{m/s}^2$) so the reference remains physically trackable.
+The original-speed stress variant is reported separately below.
+
+\begin{table*}[!t]
+\centering
+\setlength{\tabcolsep}{3.4pt}
+\caption{Benchmark scenario configurations and declarative task specifications}
+\label{tab:tasks}
+\begin{tabular}{lcccccccl}
+\toprule
+Scenario & Vehicles & Grid & $\amax$ & $\dsafe$ & $\rsafe$ & Horizon & $\lambda_g$ & Declarative task geometry \\
+ & $N$ & $(n_x,n_y,n_z)$ & $(\mathrm{m/s}^2)$ & $(\mathrm{m})$ & $(\mathrm{m})$ & $T$~(s) & $(\mathrm{s}^{-1})$ & $(\tilde{\phi}_g,\; \vect{v}_{\mathrm{flux},g})$ \\
+\midrule
+\texttt{antipodal\_swap\_curl} & 12 & $(18,18,10)$ & 4.5 & 0.72 & 0.30 & 16 & 80 & Tilted $18^\circ$ antipodal Gaussians, swirl flux \\
+\texttt{antipodal\_swap\_nocurl} & 12 & $(18,18,10)$ & 4.5 & 0.72 & 0.30 & 16 & 80 & Exact symmetric antipodal Gaussians, zero flux \\
+\texttt{crossing\_14\_a3.2} & 14 & $(18,18,10)$ & 3.2 & 0.72 & 0.30 & 16 & 80 & Tilted $16^\circ$ low-thrust swap, swirl flux \\
+\texttt{narrow\_passage} & 14 & $(24,24,12)$ & 4.5 & 0.60 & 0.30 & 20 & 80 & Wall aperture to tilted torus, swirl flux \\
+\texttt{maze\_3d} & 12 & $(24,24,12)$ & 4.5 & 0.58 & 0.28 & 28 & 80 & Dual S-baffles to elevated shell, zero flux \\
+\texttt{ergodic\_search} & 12 & $(24,24,12)$ & 4.5 & 0.68 & 0.30 & 20 & 0 & Two cylinders, bimodal + background density \\
+\texttt{persistent\_patrol} & 5 & $(24,24,12)$ & 4.5 & 0.68 & 0.30 & 36 & 0.25 & Central wall, three sites weighted $[0.5, 0.3, 0.2]$ \\
+\texttt{grand\_choreography} & 18 & $(24,24,12)$ & 5.0 & 0.65 & 0.30 & 28 & $80 \leftrightarrow 0$ & 1-ring $\to$ 2-ring $\to$ uniform $\to$ moving ring \\
+\texttt{dropout\_join} & 14 & $(24,24,12)$ & 4.5 & 0.65 & 0.30 & 18 & 80 & Tilted ring, 6~drop at 5.5~s, 8~join at 11.0~s \\
+\texttt{heterogeneous\_dual} & $8+6$ & $(24,24,12)$ & $[4.5, 2.5]$ & 0.66 & 0.30 & 22 & $[0, 60]$ & Search group + moving-ring tracking group \\
+\texttt{herding\_3d} & 6 & $(24,24,12)$ & 4.5 & 0.62 & 0.30 & 26 & 80 & Context-aware arc behind 10~flock agents \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{External Baselines and Fairness Protocol}
+
+We compare Una against 11~peer-reviewed external baselines implemented in C++20:
+CBF-2017 \cite{wang2017safety} (horizon factors $h_3$ and $h_1$),
+HOCBF-2022 \cite{xiao2022high} ($\alpha = \omega_0, 2\omega_0$),
+BackupCBF-2021 \cite{chen2021guaranteed} (numerical rollout $0.8$~s, $8$~samples),
+ORCA-3D \cite{vandenberg2011reciprocal} (sweeping $\tau \in \{1.5, 2.5, 4.0\}$~s and $\tau_{\mathrm{trk}} \in \{0.10, 0.20, 0.35\}$~s),
+BVC-3D \cite{zhou2017fast},
+APF-1986 \cite{khatib1986real},
+Flock-2006 \cite{olfatisaber2006flocking},
+HEDAC-2017 \cite{ivic2017ergodicity} (diffusion lengths $0.10\Ldom$ and $0.25\Ldom$),
+SMC-2011 \cite{mathew2011metrics} (bang-bang and damped variants),
+Lloyd-CVT \cite{cortes2004coverage},
+and Str\"ombom-2014 \cite{strombom2014solving} ($r_a \in \{0.70, 0.90\}$).
+To avoid conflating local obstacle avoidance with global planning,
+navigation baselines on \texttt{narrow\_passage} and \texttt{maze\_3d} receive Una's exact Poisson gradient as nominal guidance.
+To isolate nominal coverage and herding laws,
+HEDAC-2017,
+SMC-2011,
+Lloyd-CVT,
+and Str\"ombom-2014 reuse Una's exact-SCP safety filter.
+
+\subsection{Zero-Fallback Audit and Ring-Implosion Validation}
+\label{sec:audit}
+
+We first audit the centralized exact-SCP kernel across 34~random seeds and five core scenarios (\texttt{antipodal\_swap\_curl},
+\texttt{antipodal\_swap\_nocurl},
+\texttt{crossing\_14\_a3.2},
+\texttt{narrow\_passage},
+and \texttt{maze\_3d}),
+totaling 170~runs and 93{,}670~control steps.
+The kernel records zero solver fallbacks (\texttt{infeas} $= 0$) and zero bisection triggers across every step,
+invoking the backup-centered tangent refresh~\eqref{eq:abrk-disc} on only 8~steps overall.
+Worst-case continuous inter-step margins remain within $-0.0100$~mm (pairwise),
+$-0.0095$~mm (obstacle),
+and $-0.0295$~mm (wall),
+with 34/34 full traversal on \texttt{narrow\_passage} by $7.2$~s and on \texttt{maze\_3d} by $19.36$~s,
+and maximum radial overshoot $0.0097$~m on \texttt{crossing\_14\_a3.2}.
+
+\begin{figure}[!t]
+\centering
+\subfloat[]{\includegraphics[width=0.92\columnwidth]{figures/fig2a_ring_geometry.pdf}\label{fig:ring-a}}\\[4pt]
+\subfloat[]{\includegraphics[width=0.98\columnwidth]{figures/fig2b_nocurl_clearance.pdf}\label{fig:ring-b}}
+\caption{Planar ring-implosion mechanism and zero-swirl swap validation.
+(a)~Geometry of an $N = 12$ contracting ring showing $\Rmin = 1.391$~m,
+the delayed pairwise trigger $R_{\mathrm{brake}}^{\mathrm{pair}} = 1.594$~m,
+and the physical ceiling trigger $R_{\mathrm{brake}}^{\mathrm{ring}} = 2.177$~m.
+(b)~Step-endpoint pairwise clearance $d_{\min}(t_k) - \dsafe$ on \texttt{antipodal\_swap\_nocurl} comparing Una (exact-SCP),
+single-shot 13-point linearization,
+BackupCBF-2021,
+and CBF-2017 ($h_3$).
+Continuous intra-step lower bounds are reported in the text.}
+\label{fig:ring}
+\end{figure}
+
+Figure~\ref{fig:ring} isolates the ring-implosion failure on \texttt{antipodal\_swap\_nocurl},
+where zero circulation enforces pure radial symmetry.
+The numerical-rollout BackupCBF-2021 baseline drops to $28$~infeasible steps and penetrates to $-562.81$~mm on seed~0.
+In a dedicated safety-filter ablation replacing sequential cutting planes with single-shot 13-point linearization around $\vect{a} = \vect{0}$,
+the single-shot variant incurs $1$~infeasible step and $-2.82$~mm inter-sample concavity on seed~0,
+and collapses to 0/10~adapted runs across the 10-seed sweep (250~infeasible steps,
+$-575.24$~mm worst pairwise penetration).
+Single-shot linearization around $\vect{a} = \vect{0}$ falsely rejects the truly feasible backup action by $3.74$--$13.81$~mm across the tightest swap steps.
+With closed-form cubic checks and backup-centered tangent refresh,
+Una (exact-SCP) eliminates those fallbacks completely (10/10~adapted,
+$0$~infeasible steps,
+$-0.01$~mm audit bound,
+goal error $0.0102$~m).
+
+\subsection{Cross-Regime Adaptability and Honest Specialist Comparison}
+
+Table~\ref{tab:multiseed} aggregates our 10-seed external comparison (510~runs across 11~tasks and 11~external methods,
+separate from the 10-run single-shot ablation in Section~\ref{sec:audit}).
+Initial positions are perturbed uniformly by $[-0.05, 0.05]$~m per axis for seeds $101$--$109$ alongside unperturbed seed $0$.
+Each row reports adaptation count under fixed task-family criteria:
+all require zero infeasible steps and continuous pair,
+obstacle,
+and wall lower bounds of at least $-1.0$~mm,
+together with mean goal error below $0.25$~m (swaps),
+full crossing (passage and maze),
+visibility $\ge 40\%$ and $E_{\mathrm{Pois}} < 0.002$ (ergodic search),
+visibility $\ge 20\%$ and total-variation duty error below $0.30$ (persistent patrol),
+18/18~dual-ring in-band and moving-ring end error below $1.0$~m (choreography),
+tail error below $0.35$~m (dropout/join),
+$E_{\mathrm{Pois}} < 0.01$ (heterogeneous dual),
+or at least 5/10~flock agents captured (herding).
+Across all 110~runs (61{,}610~control steps),
+Una (exact-SCP) achieves zero infeasible steps,
+zero bisections (14~backup-centered tangent refreshes overall),
+worst-case continuous bounds of $-0.0100$~mm (pair),
+$-0.0097$~mm (obstacle),
+and $-0.0312$~mm (wall),
+and 109/110~adapted runs.
+The sole non-adapted Una run occurs on \texttt{persistent\_patrol} seed~102,
+where \texttt{infeas} $= 0$ and visibility reaches $52.7\%$ while duty error reaches $0.356$ (slightly above $0.30$).
+By contrast,
+every external method fails on one or more task families:
+BackupCBF-2021 hits 0/10 across all three swap tasks (129--396~infeasible steps, $-509$ to $-690$~mm),
+and even HEDAC-2017 experiences 2~infeasible steps and 3~bisections on \texttt{heterogeneous\_dual} (9/10~adapted, $-0.28$~mm wall bound).
+
+\begin{table*}[!t]
+\centering
+\setlength{\tabcolsep}{2.7pt}
+\caption{Ten-seed cross-regime adaptability and task metrics across all 11~benchmark scenarios}
+\label{tab:multiseed}
+\begin{tabular}{llcccccc}
+\toprule
+Scenario & Method & Adapted & Infeasible & Pair lower & Obstacle lower & Primary task & Runtime \\
+ & & (of 10) & steps & bound (mm) & bound (mm) & metric (mean) & mean / p95 (ms) \\
+\midrule
+\texttt{antipodal\_swap\_curl} & Una (exact-SCP) & 10/10 & 0 & -0.01 & -- & 0.0102~m & 5.89 / 13.86 \\
+ & CBF-2017 (PD,$h_3$) & 0/10 & 92 & 3.08 & -- & 0.0018~m & 0.34 / 0.40 \\
+ & HOCBF-2022 (PD,$2\omega_0$) & 10/10 & 0 & 1.49 & -- & 0.0094~m & 0.16 / 0.36 \\
+ & BackupCBF-2021 & 0/10 & 129 & -509.42 & -- & 0.0102~m & 5.97 / 15.63 \\
+ & ORCA-3D ($\tau$=2.5) & 10/10 & 0 & 17.51 & -- & 0.0000~m$^{\star}$ & 0.00 / 0.02 \\
+ & ORCA-3D ($\tau$=1.5) & 7/10 & 0 & -4.63 & -- & 0.4531~m & 0.00 / 0.01 \\
+ & BVC-3D & 0/10 & 0 & 0.02 & -- & 1.9180~m & 0.28 / 0.34 \\
+ & APF-1986 & 0/10 & 0 & -526.11 & -- & 0.0474~m & 0.00 / 0.00 \\
+ & Flock-2006 & 0/10 & 0 & -636.01 & -- & 0.4769~m & 0.00 / 0.00 \\
+\midrule
+\texttt{antipodal\_swap\_nocurl} & Una (exact-SCP) & 10/10 & 0 & -0.01 & -- & 0.0102~m & 6.59 / 13.52 \\
+ & BackupCBF-2021 & 0/10 & 396 & -690.25 & -- & 0.0102~m & 6.55 / 20.63 \\
+\midrule
+\texttt{crossing\_14\_a3.2} & Una (exact-SCP) & 10/10 & 0 & -0.01 & -- & 0.0096~m & 7.96 / 16.02 \\
+ & CBF-2017 (PD,$h_3$) & 0/10 & 106 & 4.44 & -- & 0.0137~m & 0.51 / 0.53 \\
+ & HOCBF-2022 (PD,$2\omega_0$) & 9/10 & 0 & 0.50 & -- & 0.1253~m & 0.28 / 0.55 \\
+ & BackupCBF-2021 & 0/10 & 230 & -628.87 & -- & 0.0096~m & 8.45 / 20.30 \\
+ & ORCA-3D ($\tau$=1.5) & 7/10 & 0 & -11.96 & -- & 0.0000~m & 0.00 / 0.02 \\
+ & ORCA-3D ($\tau$=2.5) & 8/10 & 0 & -30.59 & -- & 0.4945~m & 0.01 / 0.02 \\
+ & BVC-3D & 0/10 & 0 & 1.12 & -- & 2.8799~m & 0.37 / 0.45 \\
+\midrule
+\texttt{narrow\_passage} & Una (exact-SCP) & 10/10 & 0 & -0.01 & 16.20 & 14/14 (4.00~s) & 2.53 / 6.11 \\
+ & CBF-2017 (Pois,$h_3$) & 10/10 & 0 & 35.24 & 195.15 & 14/14 (4.08~s) & 2.24 / 5.15 \\
+ & HOCBF-2022 (Pois,$2\omega_0$) & 10/10 & 0 & 124.32 & 90.90 & 14/14 (6.67~s) & 3.03 / 5.32 \\
+ & HEDAC-2017 ($0.10L$) & 10/10 & 0 & -0.01 & 0.00 & 14/14 (2.73~s)$^{\star}$ & 5.77 / 7.27 \\
+ & ORCA-3D ($\tau$=1.5) & 8/10 & 0 & -47.09 & 64.21 & 14/14 (9.09~s) & 3.94 / 4.34 \\
+ & ORCA-3D ($\tau$=2.5) & 9/10 & 0 & -14.04 & 135.11 & 14/14 (15.58~s) & 4.33 / 5.82 \\
+ & BVC-3D & 8/10 & 0 & 78.22 & 37.76 & 13.8/14 (partial) & 4.00 / 4.94 \\
+\midrule
+\texttt{maze\_3d} & Una (exact-SCP) & 10/10 & 0 & 26.63 & 12.63 & 12/12 (9.36~s) & 3.56 / 7.28 \\
+ & CBF-2017 (Pois,$h_3$) & 10/10 & 0 & 33.86 & 77.79 & 12/12 (9.73~s) & 3.37 / 6.80 \\
+ & HOCBF-2022 (Pois,$2\omega_0$) & 10/10 & 0 & 238.44 & 165.32 & 12/12 (10.48~s) & 3.58 / 6.59 \\
+ & HEDAC-2017 ($0.10L$) & 0/10 & 0 & -0.01 & -0.01 & 9.0/12 (--) & 6.34 / 7.96 \\
+ & ORCA-3D ($\tau$=1.5) & 9/10 & 0 & 108.34 & -27.59 & 12/12 (10.22~s) & 5.06 / 6.32 \\
+ & ORCA-3D ($\tau$=2.5) & 1/10 & 0 & -34.11 & 64.47 & 12/12 (14.25~s) & 5.40 / 6.24 \\
+ & BVC-3D & 0/10 & 0 & 238.44 & 160.19 & 1.1/12 (--) & 5.84 / 6.81 \\
+\midrule
+\texttt{ergodic\_search} & Una (exact-SCP) & 10/10 & 0 & -0.01 & -0.01 & $E_s$=$4.49\!\times\!10^{-6}$, 56.5\% & 3.83 / 4.69 \\
+ & HEDAC-2017 ($0.25L$) & 10/10 & 0 & -0.01 & -0.01 & $E_s$=$1.29\!\times\!10^{-5}$, 53.3\% & 5.24 / 6.49 \\
+ & SMC-2011 (damped) & 10/10 & 0 & -0.01 & -0.01 & $E_s$=$4.37\!\times\!10^{-6}$$^{\star}$, 55.2\% & 4.05 / 5.72 \\
+ & Lloyd-CVT & 0/10 & 0 & 71.78 & -0.01 & $J$=4.64$^{\star}$, 9.8\% & 2.03 / 3.00 \\
+\midrule
+\texttt{persistent\_patrol} & Una (exact-SCP) & 9/10 & 0 & 0.00 & 0.00 & TV 0.199, 51.7\% & 3.79 / 4.55 \\
+ & HEDAC-2017 ($0.10L$) & 10/10 & 0 & -0.01 & -0.01 & TV 0.052$^{\star}$, 26.5\% & 4.04 / 4.76 \\
+ & SMC-2011 (damp,0.25) & 10/10 & 0 & 13.41 & -0.01 & TV 0.114$^{\star}$, 46.4\% & 3.57 / 4.43 \\
+ & Lloyd-CVT & 0/10 & 0 & 437.68 & 231.58 & $J$=6.27$^{\star}$, 4.8\% & 1.51 / 2.83 \\
+\midrule
+\texttt{grand\_choreography} & Una (exact-SCP) & 10/10 & 0 & -0.01 & -- & 18/18, mov 0.82~m & 3.36 / 4.60 \\
+ & HEDAC-2017 ($0.10L$) & 10/10 & 0 & -0.01 & -- & 18/18, mov 0.40~m$^{\star}$ & 5.14 / 6.26 \\
+ & Lloyd-CVT ($4\omega_0^2$) & 0/10 & 0 & 115.17 & -- & 14.8/18, mov 2.49~m & 3.12 / 4.00 \\
+\midrule
+\texttt{dropout\_join} & Una (exact-SCP) & 10/10 & 0 & 164.61 & -- & 0.072~m, $E_p$=0.00052 & 1.79 / 3.46 \\
+ & HEDAC-2017 ($0.10L$) & 10/10 & 0 & -0.01 & -- & 0.254~m, $E_p$=0.00057 & 4.39 / 4.99 \\
+ & Lloyd-CVT ($4\omega_0^2$) & 0/10 & 0 & 421.96 & -- & 1.941~m, $E_p$=0.00087 & 2.27 / 3.02 \\
+\midrule
+\texttt{heterogeneous\_dual} & Una (exact-SCP) & 10/10 & 0 & -0.01 & -0.01 & $E_p$=0.00576, $J$=9.59 & 7.20 / 8.10 \\
+ & HEDAC-2017 ($0.10L$) & 9/10 & 2 & -0.01 & -0.01 & $E_p$=0.00741, $J$=9.57 & 9.15 / 10.42 \\
+ & Lloyd-CVT ($4\omega_0^2$) & 0/10 & 0 & 46.82 & -0.01 & $E_p$=0.01244, $J$=8.65$^{\star}$ & 5.38 / 6.42 \\
+\midrule
+\texttt{herding\_3d} & Una (exact-SCP) & 10/10 & 0 & 249.63 & -- & 1.37~m, cap 6.5/10 & 2.09 / 3.66 \\
+ & Str\"ombom-2014 (0.90) & 0/10 & 0 & -0.01 & -- & 1.77~m, cap 3.1/10 & 0.03 / 0.17 \\
+\bottomrule
+\end{tabular}
+\par\vspace{2pt}\raggedright\footnotesize
+$^{\star}$Narrow-regime metric led by a specialized baseline.
+Infeasible steps are summed across 10~seeds;
+lower bounds (lb) are worst-case continuous values across all 10~seeds (all Una wall bounds exceed $-0.04$~mm).
+Primary task metrics show mean goal error (swaps),
+crossed count and mean time (passage and maze),
+$E_{\mathrm{SMC}}$ or $J_{\mathrm{CVT}}$ and visibility (ergodic),
+total-variation duty error or $J_{\mathrm{CVT}}$ and visibility (patrol),
+dual-ring in-band count and moving-ring error (choreography),
+tail error and $E_{\mathrm{Pois}}$ (dropout/join),
+$E_{\mathrm{Pois}}$ and $J_{\mathrm{CVT}}$ (heterogeneous dual),
+and mean flock distance and capture count (herding).
+Navigation baselines on \texttt{narrow\_passage} and \texttt{maze\_3d} receive Una's Poisson gradient,
+and coverage/herding baselines reuse Una's exact-SCP safety filter.
+\end{table*}
+
+\begin{figure*}[!t]
+\centering
+\subfloat[]{\includegraphics[width=0.48\textwidth]{figures/fig3a_crossing14.pdf}\label{fig:nav-a}}%
+\hfill
+\subfloat[]{\includegraphics[width=0.48\textwidth]{figures/fig3b_maze3d.pdf}\label{fig:nav-b}}
+\caption{Representative 3D navigation and deconfliction trajectories.
+(a)~\texttt{crossing\_14\_a3.2} comparing Una (exact-SCP) staggered traversal against ORCA-3D ($\tau = 2.5$~s) deadlock.
+(b)~\texttt{maze\_3d} traversal through dual S-baffles comparing Una (12/12),
+HEDAC-2017 (9/12),
+and BVC-3D (1/12).}
+\label{fig:nav}
+\end{figure*}
+
+Figure~\ref{fig:nav} highlights why cross-regime robustness diverges sharply across navigation specialists.
+In the single-seed 109-row baseline sweep,
+ORCA-3D solves tuned open swaps in $3$--$8$~ms with $0.0000$~m goal error,
+yet shifting $(\tau, \tau_{\mathrm{trk}})$ toggles between complete deadlocks ($4.53$--$4.94$~m error) and collisions ($-7.42$~mm on \texttt{crossing\_14\_a3.2},
+$-14.04$~mm on \texttt{narrow\_passage},
+and $-27.59$~mm obstacle / $-16.46$~mm wall on \texttt{maze\_3d}).
+CBF-2017 with PD guidance fails heavily in symmetric swaps ($12$--$122$~infeasible steps,
+$-682.45$~mm penetration under $h_1$).
+HOCBF-2022 avoids infeasibility but lags severely on \texttt{crossing\_14\_a3.2} ($3.53$~m and $0.81$~m final error).
+BVC-3D deadlocks in both open swaps ($4.45$--$4.94$~m) and \texttt{maze\_3d} (1/12~crossed).
+APF-1986 and Flock-2006 violate safety severely ($-152$ to $-750$~mm) under bounded acceleration.
+On \texttt{maze\_3d},
+HEDAC-2017 stalls at 9/12~crossed because its screened diffusion decays exponentially around the deep S-baffles,
+whereas Una's unscreened Neumann field routes all 12/12~vehicles cleanly through in $9.48$~s.
+
+\begin{figure*}[!t]
+\centering
+\subfloat[]{\includegraphics[width=0.49\textwidth]{figures/fig4a_ergodic_energy.pdf}\label{fig:cov-a}}%
+\hfill
+\subfloat[]{\includegraphics[width=0.47\textwidth]{figures/fig4b_patrol_duty.pdf}\label{fig:cov-b}}
+\caption{Ergodic search and persistent patrol behavior.
+(a)~Evolution of the spectral ergodic metric $E_{\mathrm{SMC}}(t)$ and coverage visibility on \texttt{ergodic\_search} ($\lambda = 0$).
+(b)~Observed site visitation shares on \texttt{persistent\_patrol} ($\lambda = 0.25~\mathrm{s}^{-1}$) relative to target weights $[0.5, 0.3, 0.2]$.}
+\label{fig:cov}
+\end{figure*}
+
+\begin{figure*}[!t]
+\centering
+\subfloat[]{\includegraphics[width=0.49\textwidth]{figures/fig5a_choreo_error.pdf}\label{fig:dyn-a}}%
+\hfill
+\subfloat[]{\includegraphics[width=0.47\textwidth]{figures/fig5b_herding_dist.pdf}\label{fig:dyn-b}}
+\caption{Time-varying choreography and 3D herding.
+(a)~Tracking error across the four sequential phases of \texttt{grand\_choreography} (1-ring, 2-ring, ergodic spread, and moving ring).
+(b)~Mean flock distance to goal and captured count on \texttt{herding\_3d} for Una (exact-SCP) versus Str\"ombom-2014.}
+\label{fig:dyn}
+\end{figure*}
+
+Figures~\ref{fig:cov} and~\ref{fig:dyn} equally document narrow-regime wins by specialized baselines,
+consistent with our no-free-lunch thesis.
+In the single-seed 109-row baseline sweep (seed~0),
+HEDAC-2017 applies unit-normalized full-authority acceleration,
+outperforming Una on \texttt{narrow\_passage} transit time ($2.76$~s vs.\ $3.96$~s),
+\texttt{persistent\_patrol} total-variation duty error ($0.042$ vs.\ $0.223$,
+though Una achieves higher voxel visibility $51.8\%$ vs.\ $26.6\%$),
+and \texttt{grand\_choreography} moving-ring tracking ($0.313/0.307$~m vs.\ $1.062/0.547$~m).
+Damped SMC-2011 edges Una on static \texttt{ergodic\_search} ($E_{\mathrm{SMC}} = 4.10 \times 10^{-6}$ vs.\ $6.13 \times 10^{-6}$,
+$E_{\mathrm{Pois}} = 0.00024$ vs.\ $0.00029$),
+whereas bang-bang SMC-2011 reaches $66.4\%$ visibility at the cost of $11$~infeasible steps and $-1.22$~mm wall penetration from the ZOH micro-gap of Remark~\ref{rem:gaps}.
+Lloyd-CVT attains the lowest static distortion $J_{\mathrm{CVT}}$ across coverage tasks ($4.684$ on \texttt{ergodic\_search},
+$6.238$ on \texttt{persistent\_patrol}) yet fails dynamic revisitation (visibility $9.7\%$ and $4.8\%$) and drops far behind moving rings ($4.92$--$5.05$~m final error).
+Conversely,
+Una leads \texttt{dropout\_join} ($0.072$~m tail error vs.\ $0.245$~m HEDAC and $1.941$--$2.674$~m Lloyd-CVT),
+\texttt{heterogeneous\_dual} ($E_{\mathrm{Pois}} = 0.00474$ vs.\ $0.00996$ HEDAC and $0.01192$--$0.01339$ Lloyd-CVT),
+\texttt{grand\_choreography} dual-ring tracking ($18/18$ in-band, $0.056$~m vs.\ $0.081$~m HEDAC and $13$--$15/18$ Lloyd-CVT),
+and \texttt{herding\_3d} ($6.42 \to 1.31$~m,
+6/10~captured in exact-SCP vs.\ Str\"ombom-2014 at 3/10 and 2/10).
+
+\subsection{Extended Regimes, Distributed ADMM, and Timing}
+
+Four additional evaluations in the C++20 suite test architectural limits beyond the 11~core tasks (using the 13-point reference engine reported separately from exact-SCP).
+In the unknown S-baffle maze,
+rebuilding the free-voxel Laplacian online as obstacles enter range achieves 12/12~traversal across sensing radii $R_{\mathrm{sens}} \in \{2.0, 3.0, 4.5\}$~m and oracle visibility.
+Enabling the $O(dt^2)$ margin raises the $R_{\mathrm{sens}} = 2.0$~m obstacle clearance from $-3.22$~mm to $+0.40$~mm.
+In the original-speed \texttt{grand\_choreography} stress test (whose reference velocity exceeds physical limits during ring onset),
+Una still stays feasible ($0$~fallbacks, $E = 0.00157$ vs.\ $0.00047$ under \texttt{0.65\_smooth}).
+Replacing local saturation $s_i$ with globally conservative scaling $s_{\mathrm{glob}}(t)$ enforces strict curl-free descent on frozen fields but collapses mean thrust to $0.006$--$0.100$,
+degrading \texttt{narrow\_passage} to 11/14,
+\texttt{maze\_3d} to 5/12,
+and stalling \texttt{antipodal\_swap\_curl} at $4.46$~m error.
+Adding a soft algebraic connectivity term ($\lambda_2 \ge 0.35$) raises connected-time share from $8.4\%$ to $43.1\%$ ($35.7\%$ with $O(dt^2)$ margin and $+2.07$~mm obstacle clearance) without infeasibility,
+yet $\lambda_2$ still dips to $0.0006$ near obstacles,
+confirming Remark~\ref{rem:gaps}.
+
+\begin{figure*}[!t]
+\centering
+\subfloat[]{\includegraphics[width=0.49\textwidth]{figures/fig6a_admm_sweep.pdf}\label{fig:dist-a}}%
+\hfill
+\subfloat[]{\includegraphics[width=0.47\textwidth]{figures/fig6b_step_timing.pdf}\label{fig:dist-b}}
+\caption{Distributed consensus convergence and centralized runtime budget.
+(a)~Maximum unnormalized stop-curve residual (mm) versus communication rounds $K$ on \texttt{antipodal\_swap\_curl} and \texttt{crossing\_14\_a3.2} for cold,
+warm-started,
+and edge-adaptive ADMM variants (13-point study,
+markers slightly offset horizontally around discrete $K$ ticks).
+(b)~Centralized exact-SCP mean and 95th-percentile step runtimes (ms) relative to the $dt = 40$~ms control period.}
+\label{fig:dist}
+\end{figure*}
+
+Figure~\ref{fig:dist}\subref{fig:dist-a} summarizes the distributed \texttt{Gossip + Edge-ADMM} study (72~sweep runs plus 12~runs with \texttt{edge+dt2}).
+Under \texttt{edge+dt2} at $K = 50$~rounds,
+maximum stop-curve residual falls to $0.60$~mm on \texttt{antipodal\_swap\_curl} ($d_{\min} = 0.7272$~m, error $0.010$~m),
+$0.24$~mm on \texttt{crossing\_14\_a3.2} ($d_{\min} = 0.7251$~m, error $0.010$~m),
+$0.20$~mm on \texttt{narrow\_passage} (14/14, $+2.77$~mm obstacle clearance),
+and $0.00$~mm on \texttt{maze\_3d} (12/12, $+25.51$~mm obstacle clearance).
+Gossip-only ergodic search at $\Rcomm = 2.5$~m with $O(dt^2)$ margin achieves $E = 0.00052$,
+$d_{\min} = 0.6891$~m,
+and $+3.60$~mm obstacle clearance with zero capped ADMM steps.
+On a typical single CPU core (desktop host benchmarking the C++20 release build),
+centralized exact-SCP runs well inside the $40$~ms budget across all evaluated tasks (Fig.~\ref{fig:dist}\subref{fig:dist-b}).
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+We introduced Una,
+a unified 3D second-order multi-UAV control framework that separates declarative task specification $(\tilde{\phi}_g, \lambda_g, \vect{v}_{\mathrm{flux},g})$ from a locked execution kernel with no mode switches and no task-level control or safety gains.
+Mass-conserving ZOH forgetting memory spans ergodic exploration,
+persistent patrol,
+and instantaneous tracking.
+Unscreened pure Neumann Poisson guidance with trace-stiffness damping removes dilution and scales cleanly across domains.
+An exact continuous stop-curve SOCP using closed-form cubic root finding,
+one-Lipschitz obstacle branch-and-bound,
+and backup-centered cutting planes achieves zero solver fallbacks across 170~audit runs spanning 93{,}670~control steps.
+Benchmarked fairly against 11~specialized external baselines,
+Una accepts narrow-regime deficits where single-purpose controllers shine in exchange for reliable adaptation across all 11~task families using one locked equation.
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}

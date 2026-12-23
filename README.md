@@ -53,6 +53,12 @@ mkdir -p outputs/cpp_bench outputs/cpp_full outputs/cpp_admm_study
 - **零回退验证（[cpp/include/hg/exact_stop_curve.hpp](cpp/include/hg/exact_stop_curve.hpp)）**：闭式三次导数求根 + 1-Lipschitz 凸障碍分支定界 + `a_brk` 切面刷新割平面，在 34 种子 × 5 场景 = **`170` 次运行（`93,670` 控制步）** 中达成 **`inf = 0`、`bis = 0`**（连续净空下界 `pair=-0.0100 mm`、`obs=-0.0095 mm`、`wall=-0.0295 mm`，`NP@7.2s=34/34`、`MZ@19.36s=34/34`），消除了此前 `antipodal_swap_nocurl` 的 `1/401` 回退。
 - **外部基线对照（[docs/baselines.md](docs/baselines.md)，`109` 行，[outputs/cpp_baselines/summary.json](outputs/cpp_baselines/summary.json)）**：在同一三维二阶欧氏球动力学与同一连续审计器下对照 11 篇 Crossref 核验权威方法（`CBF-2017`、`HOCBF-2022`、`BackupCBF-2021`、`ORCA-3D`、`BVC-3D`、`APF-1986`、`Flock-2006`、`HEDAC-2017`、`SMC-2011`、`Lloyd-CVT`、`Strömbom-2014`）。`Una` 是唯一不换算法、不调任务参数且全任务 `inf = 0` 的框架；各专项基线在各自窄任务上的领先项（如 `HEDAC-2017` 持续巡逻 `tv=0.042` 与移动环 `0.31 m`、`SMC-2011 (damped)` 静态遍历 `E_s=4.10e-6`、`ORCA-3D` 调准 `τ` 后空旷对穿 `3–8 ms`）亦完整公开。
 
+## 技术论文（IEEE 双栏，GitHub Release）
+
+- **PDF 下载**：[Release `v1.1.0-paper` — `main.pdf`](https://github.com/xirhxq/una/releases/tag/v1.1.0-paper)（12 页英文 IEEEtran；为保持 `main` 精简，编译后的 `paper/main.pdf` 仅作为 Release 资产挂载，不入库）。
+- **源码与复现**：`paper/main.tex`、`paper/refs.bib`、`paper/figures/`（13 张独立 `pdfcrop` 矢量 PDF）、`paper/scripts/plot_figures.py`、`paper/build.sh`；数据导出入口 `cpp/src/hg_paper_export.cpp` → `outputs/paper_data/`（10 种子 × 11 任务 + 7 组轨迹 JSON）。
+- **核心结论**：在 11 任务 × 10 种子外部对比（510 次运行，另有 10 次单次 13 点线性化消融）下，`Una (exact-SCP)` 达成 **`0/61,610` 求解回退、`109/110` 适应率**（唯一未达标为 `persistent_patrol` seed 102 的 `TV=0.356 > 0.30`，`infeas=0`），并诚实以 `★` 标注各专项基线在窄任务指标上的优势。
+
 ## 宣传片离线重建源码（仓库不含 `.mp4`）
 
 为保持仓库精简，成片 `.mp4` 不入库，**完整离线重建源码与 CC0 共用音色库均已保留**：

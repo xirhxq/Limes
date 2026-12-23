@@ -4,6 +4,20 @@ __pycache__/
 *.pyc
 .DS_Store
 
+# Paper build outputs (keep paper/*.tex, refs.bib, build.sh, figures/*.pdf, scripts/* tracked; PDF goes to GitHub Release)
+paper/main.pdf
+paper/*.aux
+paper/*.bbl
+paper/*.blg
+paper/*.fdb_latexmk
+paper/*.fls
+paper/*.log
+paper/*.out
+paper/*.synctex.gz
+paper/*.toc
+paper/*.lof
+paper/*.lot
+
 # Video outputs (keep audio samples like film/v2/assets/orchestra.flac tracked)
 *.mp4
 outputs/film/
