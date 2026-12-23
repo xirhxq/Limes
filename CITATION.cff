@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+title: "Una"
+message: "If you use this software, please cite it using the metadata from this file. Note: licensed under MITNC-1.0 (LicenseRef-MITNC-1.0), see LICENSE; omitted from the CFF 'license' field because CFF 1.2.0 only allows SPDX License List identifiers."
+type: software
+abstract: "Zero-heuristic, mode-switch-free unified field-barrier control framework for 3D second-order multi-UAV systems, implemented in standalone C++20 with vendored QOCO v0.3.2 (formerly developed under Limes / HolyGrail2027)."
+authors:
+  - alias: "xirhxq"
+    website: "https://github.com/xirhxq"
+date-released: "2026-12-23"
+repository-code: "https://github.com/xirhxq/una"
+url: "https://github.com/xirhxq/una"
+# CFF 1.2.0 schema's `license` enum rejects NOASSERTION, MITNC-1.0, and LicenseRef-*.
+# Use `license-url` per CFF 1.2.0 spec for non-SPDX licenses.
+license-url: "https://github.com/xirhxq/una/blob/main/LICENSE"
+keywords:
+  - multi-robot-systems
+  - multi-uav
+  - optimal-control
+  - second-order-cone-programming
+  - control-barrier-functions
+  - distributed-admm
+  - ergodic-control
+  - robotics

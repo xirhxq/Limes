@@ -1,0 +1,54 @@
+[
+  {
+    "tag": "R2.0",
+    "R_sens": 2.0,
+    "crossed": "12/12",
+    "discovered_pct": 97.9,
+    "rebuilds": 109,
+    "qp_infeas": 5,
+    "d_min": 0.9,
+    "d_safe": 0.58,
+    "obs_min": 0.042,
+    "E_final": 0.0002,
+    "wall_s": 8.18
+  },
+  {
+    "tag": "R3.0",
+    "R_sens": 3.0,
+    "crossed": "12/12",
+    "discovered_pct": 100.0,
+    "rebuilds": 97,
+    "qp_infeas": 0,
+    "d_min": 0.842,
+    "d_safe": 0.58,
+    "obs_min": 0.084,
+    "E_final": 3e-05,
+    "wall_s": 8.6
+  },
+  {
+    "tag": "R4.5",
+    "R_sens": 4.5,
+    "crossed": "12/12",
+    "discovered_pct": 100.0,
+    "rebuilds": 79,
+    "qp_infeas": 0,
+    "d_min": 0.9,
+    "d_safe": 0.58,
+    "obs_min": 0.047,
+    "E_final": 3e-05,
+    "wall_s": 8.28
+  },
+  {
+    "tag": "oracle",
+    "R_sens": null,
+    "crossed": "12/12",
+    "discovered_pct": 100.0,
+    "rebuilds": 0,
+    "qp_infeas": 0,
+    "d_min": 0.789,
+    "d_safe": 0.58,
+    "obs_min": 0.111,
+    "E_final": 3e-05,
+    "wall_s": 7.35
+  }
+]

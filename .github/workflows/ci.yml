@@ -1,0 +1,55 @@
+name: C++ CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-smoke:
+    name: Build & smoke (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # Note: cpp/CMakeLists.txt currently passes -march=native for Release targets;
+      # binaries built here are intended to run on the same runner.
+      - name: Configure CMake (Release)
+        run: >
+          cmake -S cpp -B build
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_CXX_FLAGS="-Wall -Wextra -Wpedantic"
+
+      - name: Build cpp targets
+        run: cmake --build build --config Release --parallel
+
+      - name: Smoke run hg_bench
+        run: |
+          OUT="${RUNNER_TEMP}/hg_bench_summary.json"
+          ./build/hg_bench "${OUT}"
+          python3 -c '
+          import json, math, sys
+          with open(sys.argv[1], "r", encoding="utf-8") as f:
+              rows = json.load(f)
+          assert isinstance(rows, list) and len(rows) > 0, f"unexpected output: {type(rows)}"
+          required = {"scenario", "mode", "calls", "d_min", "d_safe", "max_viol"}
+          for r in rows:
+              missing = required - r.keys()
+              assert not missing, f"missing keys {missing} in {r}"
+              assert math.isfinite(r["max_viol"]), f"non-finite max_viol in {r}"
+          print(f"hg_bench smoke OK: {len(rows)} rows validated")
+          ' "${OUT}"

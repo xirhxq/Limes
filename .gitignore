@@ -1,0 +1,19 @@
+# Build & runtime caches
+cpp/build/
+__pycache__/
+*.pyc
+.DS_Store
+
+# Video outputs (keep audio samples like film/v2/assets/orchestra.flac tracked)
+*.mp4
+outputs/film/
+
+# Regenerable simulation & film artifacts (keep outputs/**/*.json tracked)
+*.npz
+film/data/
+film/audio/*.wav
+film/brand/limes_mark_*.png
+film/brand/limes_mark_*.svg
+outputs/film_lookdev/
+outputs/*.png
+outputs/stage*/*.png
