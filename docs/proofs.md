@@ -277,6 +277,36 @@ $$
    $$
    对于有限 $\lambda(t)$（包括搜索 $\lambda = 0$）或时变 $\tilde{\phi}(t)$，$E(t)$ **不保证单调递减**（与实测一致，如 `grand_choreography` 与 `antipodal_swap` 均存在 `E_min < E_final`）。
 
+### 2.5 C++20 定稿标称律 `N_sqrtConc_sat`：量纲恒等式、稀释消除与耗散边界
+
+对照 [cpp/include/hg/runner.hpp](../cpp/include/hg/runner.hpp)（`compute_nom_vec`），最新纯 C++20 标称律将第 2.3 节扩展为：
+
+$$
+f_{\mathrm{pois}, i} = n_{\mathrm{eff}, i}\,F_{\mathrm{scale}}\,\nabla\psi_g(p_i), \qquad s_i = \min\!\left(1,\; \frac{a_{\max, i}}{\|f_{\mathrm{pois}, i}\|_2}\right), \qquad f_{\mathrm{drv}, i} = s_i f_{\mathrm{pois}, i},
+$$
+
+$$
+c_{\mathrm{loc}, i} = 2\omega_0 \sqrt{\max\!\big(1,\; s_i V_{\mathrm{free}}\,\tilde{\phi}_g(p_i)\big)}, \qquad a_{\mathrm{nom}, i} = f_{\mathrm{drv}, i} + f_{\mathrm{gyro}, i} - c_{\mathrm{loc}, i}\,v_i,
+$$
+
+其中集中式取组规模 $n_{\mathrm{eff}, i} = N_g$，分布式 Gossip 取 1-hop 同组邻机数 $|N_i|$（单机任务取 $1$），无任何人工经验常数。
+
+**命题 2d（`N_sqrtConc_sat` 的精确代数性质与边界）**：
+
+1. **端速度与制动距离界加强（严格成立）**：因 $c_{\mathrm{loc}, i} \ge 2\omega_0$ 处处成立且 $\|f_{\mathrm{drv}, i}\|_2 \le a_{\max, i}$，对 $\|v_i\|_2 > 10^{-4}$ 有
+   $$
+   \frac{d}{dt}\|v_i\|_2 = \hat{v}_i\cdot f_{\mathrm{drv}, i} - c_{\mathrm{loc}, i}\|v_i\|_2 \le a_{\max, i} - 2\omega_0\|v_i\|_2,
+   $$
+   故定理 2c 第 1 条的端速度球 $\|v_i\|_2 \le v_{\mathrm{term}} = \frac{1}{2}\sqrt{a_{\max, i} L_{\mathrm{dom}}}$ 与单轴刹停距离 $s_{\mathrm{term}} = L_{\mathrm{dom}}/8$ 依然严格成立。
+2. **质量稀释抵消（结构标度）**：组内 $N_g$ 架机各以权重 $1/N_g$ 注入 $\rho_g = \frac{1}{N_g}\sum_j K_\sigma(\cdot - p_j)$；单个智能体位移对右端项 $\tilde{\phi}_g - \bar{\rho}_g$ 的一阶扰动幅度按 $O(1/N_g)$ 缩放。乘以 $n_{\mathrm{eff}} = N_g$ 恰好抵消该 $1/N_g$ 稀释（避免 `narrow_passage`、`maze_3d` 与双环中的个体掉队）。
+3. **均匀目标精确退化（严格成立）**：当 $\tilde{\phi}_g \equiv 1/V_{\mathrm{free}}$（各态历经均匀覆盖）时，$s_i V_{\mathrm{free}}\tilde{\phi}_g(p_i) = s_i \le 1$，故 $c_{\mathrm{loc}, i} \equiv 2\omega_0$ 严格退化回基准临界阻尼。
+4. **集中目标的泊松迹刚度量纲恒等式（条件化标度，零魔数）**：由 $-\Delta\psi_g = \tilde{\phi}_g - \bar{\rho}_g$、$F_{\mathrm{scale}} = a_{\max} L_{\mathrm{dom}}^2$、$V_{\mathrm{free}} = L_{\mathrm{dom}}^3$ 与 $\omega_0^2 = a_{\max}/L_{\mathrm{dom}}$，饱和冻结后的局部位置恢复刚度矩阵 $K_p := s_i F_{\mathrm{scale}}\,\nabla^2\psi_g$ 的迹满足精确恒等式
+   $$
+   \mathrm{tr}(K_p) = s_i F_{\mathrm{scale}}(-\Delta\psi_g) = s_i \left(\frac{a_{\max}}{L_{\mathrm{dom}}}\right) L_{\mathrm{dom}}^3 (\tilde{\phi}_g - \bar{\rho}_g) = s_i \omega_0^2 V_{\mathrm{free}}(\tilde{\phi}_g - \bar{\rho}_g).
+   $$
+   忽略非负项 $\bar{\rho}_g$ 并取迹刚度与基准 $\omega_0^2$ 的上包络 $\omega_{\mathrm{loc}}^2 = \omega_0^2 \max(1, s_i V_{\mathrm{free}}\tilde{\phi}_g(p_i))$，即得临界阻尼 $c_{\mathrm{loc}} = 2\omega_{\mathrm{loc}}$，无需先验指定目标分布的余维数。
+5. **诚实边界与未证缺口**：三维各向同性高斯峰的单轴刚度约为 $\frac{1}{3}\mathrm{tr}(K_p)$，圆环约为 $\frac{1}{2}\mathrm{tr}(K_p)$，平面约为 $\mathrm{tr}(K_p)$，取全迹在低余维峰上偏过阻尼（这解释了 `crossing_14` 径向超调由 `1.03 m` 压至 `0.010 m`，同时 `herding_3d` 在外围斥力对抗下捕获由 `9/10` 微降至 `7/10`）；此外，非线性区 $f_{\mathrm{drv}}$ 未计入 $n_{\mathrm{eff}}$ 对迹刚度的额外倍增（集中式峰顶 $N_g$ 架机共同分担同一峰），且 $s_i$ 空间变化仍使 $f_{\mathrm{drv}}$ 非保守。
+
 ---
 
 ## 命题 3：圆环内爆减速度上界（解释 Stage 5 vs Stage 5b）
@@ -583,13 +613,25 @@ $$
 2. **遗漏二阶 Hessian 曲率项**：二阶系统对 $\lambda_2(p)$ 求二次时间导数得 $\ddot{\lambda}_2 = \nabla_p\lambda_2^\top a + v^\top \nabla_p^2\lambda_2\,v$；但 [stage5c_all_coupled_stopcurve.py:515](../legacy/stage5c_all_coupled_stopcurve.py#L517)（及 [stage5_unified_socp.py:378](../legacy/stage5_unified_socp.py#L380)）的约束行仅写了 $\nabla_p\lambda_2^\top a + 2\omega_0 \nabla_p\lambda_2^\top v + \omega_0^2(\lambda_2 - \lambda_{2,\mathrm{eps}}) \ge 0$，**缺失 $v^\top \nabla_p^2\lambda_2\,v$ 项**，因此并非严格的二阶 HOCBF。
 3. **与避碰/避障安全集的不相容性**：后备动作 $a_i^*(v_i) = -a_{\max, i}\hat{v}_i$ 仅保证安全集 $\mathcal{S}$ 的前向不变性，**不保证** $\lambda_2(L) \ge \lambda_{2,\mathrm{eps}}$（凝聚力约束与绕柱分流/避障排斥直接冲突）。这与 [stage5c_ext.json](../outputs/stage5/stage5c_ext.json) 实测结果一致：`with_global_lambda2` 虽将连通率从 `8.6%` 提升至 `85.4%` 且 `infeas = 0/501`，但仍跌落至 `lam2_min = 0.017 < 0.35` 并伴随 `obs_min = -0.001`（分散式 Stage 5 版本则出现 `48/6012` 不可行与 `obs_min = -0.003`）。
 
+### 4.5 零回退精确连续校验与割平面 SOCP（`cpp/include/hg/exact_stop_curve.hpp`）
+
+上述 §4.4(a)–(b) 指出的两个离散缺口（$a=0$ 单次线性化的 $O(dt^2)$ 欠预测、以及 `13` 点均匀采样/端点障碍漏检），已在独立头文件 [cpp/include/hg/exact_stop_curve.hpp](../cpp/include/hg/exact_stop_curve.hpp) 中通过四步闭环消除：
+
+1. **闭式三次导数求根**：在 $[0, dt]$（恒定加速度 $a_i$）与刹停三段 $[0, t_1], [t_1, t_2], [t_2, \infty)$ 上，平方间距 $\|r(s)\|_2^2$ 为四次多项式，其导数为三次多项式，由 `cubic_roots_in`（Cardano/三角公式 + 3 步 Newton 抛光）求得精确全局最小间距与时刻 $t^*$。
+2. **1-Lipschitz 凸障碍分支定界与壁面顶点检查**：`exact_arc_obs_min` 利用 SDF 的 1-Lipschitz 性与二阶泰勒弧长上界 $d(p(t_m)) - (\|v(t_m)\|_2 \Delta + \frac{1}{2}\|a\|_2\Delta^2)$ 求至 `1e-7 m` 精度；`exact_arc_wall_min` 解析检查端点与二次抛物线极值点。
+3. **连续审计 + 序贯割平面 + `a_brk` 切面刷新**：先以 $a_{\mathrm{ref}} = 0$ 线性化求解耦合 `QOCO`；审计 $[0, dt] \cup [dt, \infty)$ 精确连续最小净空（容差 `cert_tol = 1e-5 m`），若存在违约则追加精确切平面迭代（最多 `6` 轮）。若叠加切面因 $O(dt^2)$ 差产生冲突不可行，立即刷新至零 overshoot 离散后备动作 $a_i^{\mathrm{brk}} = -\min(a_{\max, i}, \|v_i\|_2/dt)\hat{v}_i$ 处的切面重新求解（消除此前 `a=0` 切面对真实可行 `a_brk` 的假拒）。末级保底沿凸线段 $[a_{\mathrm{brk}}, a]$ 做 16 步二分。
+4. **实测核验（2026-12-23）**：
+   - 在 **34 种子 × 5 场景 = `170` 次运行（`93,670` 控制步）** 审计中：**`tot_inf = 0`、`tot_bis = 0`**（仅 `8` 步触发 `a_brk` 切面刷新），全局连续最小余量为 `pair = -0.0100 mm`、`obs = -0.0095 mm`、`wall = -0.0295 mm`，`NP@7.2s = 34/34`、`MZ@19.36s = 34/34`、`CR_over_max = 0.0097 m`。
+   - 在 `antipodal_swap_nocurl` 等全部核心场景上：`inf = 0`、`bis = 0`（此前 `legacy-13pt` 为 `inf = 1` 且步间微凹 `-2.82 mm`）。
+5. **诚实保留的 ZOH 微缺口**：当 $0 < \|v_i\|_2 < a_{\max, i} dt$ 时，离散常值后备动作 $-v_i/dt$ 在单拍 $dt$ 内滑行 $\frac{1}{2}\|v_i\|_2 dt$，较连续刹停 $\frac{\|v_i\|_2^2}{2a_{\max, i}}$ 多出至多 $\frac{1}{8}a_{\max, i} dt^2$（$a_{\max}=4.5, dt=0.04$ 时为 `0.9 mm`）。在无阻尼满额 bang-bang 撞墙测试（外部基线 `SMC-2011 (bang-bang)`）中，该微缺口仍导致 `inf = 11`、`wall = -1.22 mm`；而在带阻尼 `SMC-2011 (damped)` 与全部 `Una` 场景上均已清零（`inf = 0`）。
+
 ---
 
 ## 附录：四命题证明成熟度总览
 
 | 命题 | 严格成立的核心定理 | 主要缺口 / 实施审计发现 |
 |---|---|---|
-| **命题 1**（遗忘记忆） | 连续正归一化核、质量守恒、$\lambda\to\infty$ 极限；离散凸组合守恒与 $\lambda=0$ 精确性 | `hg/field.py` 混合权重 $\eta_k$（滞后 $Z^{k-1}$）与 $Z^k$ 指数更新失配（小 $\lambda dt$ 稳态 $O(\lambda^2dt^2)$/暂态 $O(\lambda dt)$；$\lambda=80, dt=0.04$ 时稳态差 `0.197`）；Gossip 不保全局均值 |
-| **命题 2**（泊松与阻尼） | $H^1_\diamond$ 存在唯一、$E = \frac{1}{2}\|\nabla\psi\|_{L^2}^2 \ge 0$；任意有界驱动下 $v_{\mathrm{term}} = \frac{1}{2}\sqrt{a_{\max}L_{\mathrm{dom}}}$ 与 $s_{\mathrm{term}} = L_{\mathrm{dom}}/8$ | `sat(grad psi)` **非保守**（$\nabla\times f_{\mathrm{sat}}\neq 0$），$\dot{H}$ 不定号；`f_gyro` 在 $0<\|v\|\le 10^{-4}$ 处非严格零功；`1e-8 I` 非纯零空间抵消；有限 $\lambda$ 下 $E$ 不单调；LaSalle 含鞍点/边界平衡点 |
-| **命题 3**（圆环内爆） | $R_{\min} = d_{\mathrm{safe}}/(2\sin(\pi/N))$；任意 3D 加速度下 $\min_i n_{i,i+1}^\top(a_i-a_{i+1}) \le 2a_{\max}\sin(\pi/N)$；对 $N\ge 3$ 严格 $< 2a_{\max}$，对 $N\ge 7$ 严格 $< a_{\max}$；$R_{\mathrm{brake}}^{\mathrm{ring}} = 2.177\text{ m}$ vs $R_{\mathrm{brake}}^{\mathrm{pair}} = 1.594\text{ m}$ | 仅限制瞬时平面正多边形；笔记中 $N=12$ “不到 1/4”应更正为 `25.88%`；3D 错层可随时间绕开 |
-| **命题 4**（刹停曲线） | 联合 $C^{1,1}$ 正则性、$J_v$ 全谱与一致界；连续时间半群不变性与 $\mathcal{S}$ 联合递归可行；闭凸障支撑超平面下界 | (a) $a=0$ 线性化有 $\frac{1}{2}a_{\max}dt^2$（`3.6/7.2 mm`）欠预测；(b) 机间 `n_samples=13` 采样，且**静态凸障仅查端点 `[0, t_i]`**；(c) 笔记 `d_safe + 2v_term^2/a_max` 为保守包围界而非真实对头刹停（`L_dom/4`）；(d) $T_{\min}$ 非凸与内接球 $a_{\mathrm{in}}$；(e) $\lambda_2$ 缺 Hessian 且可与避障冲突 |
+| **命题 1**（遗忘记忆） | 连续正归一化核、质量守恒、$\lambda\to\infty$ 极限；离散凸组合守恒与 ZOH 精确权重（2026-12-22 已对齐） | Gossip 行随机平均不保全局均值（度不均时非双随机） |
+| **命题 2**（泊松、阻尼与 `N_sqrtConc_sat`） | $H^1_\diamond$ 存在唯一、$E = \frac{1}{2}\|\nabla\psi\|_{L^2}^2 \ge 0$；任意有界驱动与 `c_loc ≥ 2ω₀` 下 $v_{\mathrm{term}} = \frac{1}{2}\sqrt{a_{\max}L_{\mathrm{dom}}}$ 与 $s_{\mathrm{term}} = L_{\mathrm{dom}}/8$；均匀目标精确退化回 `2ω₀`；迹刚度量纲恒等式 $\mathrm{tr}(K_p)=s_i\omega_0^2 V_{\mathrm{free}}(\tilde\phi-\bar\rho)$ | `sat(grad psi)` **非保守**（$\nabla\times f_{\mathrm{sat}}\neq 0$），$\dot{H}$ 不定号；`f_gyro` 在 $0<\|v\|\le 10^{-4}$ 处非严格零功；`1e-8 I` 非纯零空间抵消；有限 $\lambda$ 下 $E$ 不单调；LaSalle 含鞍点/边界平衡点；全迹阻尼在低余维峰上略过阻尼 |
+| **命题 3**（圆环内爆） | $R_{\min} = d_{\mathrm{safe}}/(2\sin(\pi/N))$；任意 3D 加速度下 $\min_i n_{i,i+1}^\top(a_i-a_{i+1}) \le 2a_{\max}\sin(\pi/N)$；对 $N\ge 3$ 严格 $< 2a_{\max}$，对 $N\ge 7$ 严格 $< a_{\max}$；$R_{\mathrm{brake}}^{\mathrm{ring}} = 2.177\text{ m}$ vs $R_{\mathrm{brake}}^{\mathrm{pair}} = 1.594\text{ m}$ | 仅限制瞬时平面正多边形；$N=12$ 精确比值为 `25.88%`（已更正）；3D 错层可随时间绕开 |
+| **命题 4**（刹停曲线与 `exact_stop_curve`） | 联合 $C^{1,1}$ 正则性、$J_v$ 全谱与一致界；连续时间半群不变性与 $\mathcal{S}$ 联合递归可行；闭凸障支撑超平面下界；闭式三次根 + 1-Lipschitz 分支定界 + `a_brk` 刷新割平面达成 `0/93,670` 回退（170 次运行连续下界 `≥ -0.0295 mm`） | (a) `0 < ‖v‖ < a_max dt` 的离散 ZOH 滑行微缺口（≤ `0.9 mm`，仅在无阻尼 bang-bang 撞墙时触发）；(b) 旧版 `stop_curve.hpp` 仍保留 13 点采样作对照；(c) 有限通信严格零漏检充分界为 $R_{\mathrm{head\text{-}on}}^{(dt)}$（主项 $L_{\mathrm{dom}}/4$）；(d) $T_{\min}$ 非凸与内接球 $a_{\mathrm{in}}$；(e) $\lambda_2$ 缺 Hessian 且可与避障冲突 |

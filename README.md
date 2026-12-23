@@ -46,7 +46,12 @@ mkdir -p outputs/cpp_bench outputs/cpp_full outputs/cpp_admm_study
 
 - **基准与全量（单核实时）**：`cpp_bench` 12 组全 `0` 回退（QOCO 求解 `22.8–217.0 μs/step`）；`cpp_full` 37 组单核 `2.6×–32.4× RT`，10/10 常规核心场景 `0` 回退，`narrow_passage` `14/14`（`3.96 s`）、`maze_3d` `12/12`（`9.48 s`）、`unknown_maze R=2.0..oracle` 全部 `12/12`、`crossing_14` 径向超调 `0.0097 m`（`gerr = 0.010 m`）。
 - **连续变阵移动环（双报）**：默认 `0.65_smooth`（`speed_scale = 0.65` + `1.5 s` $C^1$ 平滑起步）`E = 0.00047`、`inf = 0`；保留原速压力对照 `grand_choreography_orig_speed`（`E = 0.00157`、`inf = 0`）。
-- **已知边界**：`antipodal_swap_nocurl` 零旋度极端对称下仍保留 `1/401` 步线性化回退；`herding_3d` 末帧捕获 `7/10`（平均距目标 `6.42 → 1.31 m`，球外 3 颗距边界 `8.5–11.8 cm`）；7 条 `dt2=False` 基线存在 `-0.16` 至 `-3.29 mm` 离散擦边，启用 `dt2_margin=true` 后全部转为正净空。
+- **已知边界**：`cpp_full` 中 7 条 `dt2=False` 基线存在 `-0.16` 至 `-3.29 mm` 离散擦边（启用 `dt2_margin=true` 后全部转为正净空）；`herding_3d` 末帧捕获 `6/10`–`7/10`（平均距目标 `6.42 → 1.31 m`）。
+
+### 零回退精确连续 SOCP 与 11 篇权威外部基线对照
+
+- **零回退验证（[cpp/include/hg/exact_stop_curve.hpp](cpp/include/hg/exact_stop_curve.hpp)）**：闭式三次导数求根 + 1-Lipschitz 凸障碍分支定界 + `a_brk` 切面刷新割平面，在 34 种子 × 5 场景 = **`170` 次运行（`93,670` 控制步）** 中达成 **`inf = 0`、`bis = 0`**（连续净空下界 `pair=-0.0100 mm`、`obs=-0.0095 mm`、`wall=-0.0295 mm`，`NP@7.2s=34/34`、`MZ@19.36s=34/34`），消除了此前 `antipodal_swap_nocurl` 的 `1/401` 回退。
+- **外部基线对照（[docs/baselines.md](docs/baselines.md)，`109` 行，[outputs/cpp_baselines/summary.json](outputs/cpp_baselines/summary.json)）**：在同一三维二阶欧氏球动力学与同一连续审计器下对照 11 篇 Crossref 核验权威方法（`CBF-2017`、`HOCBF-2022`、`BackupCBF-2021`、`ORCA-3D`、`BVC-3D`、`APF-1986`、`Flock-2006`、`HEDAC-2017`、`SMC-2011`、`Lloyd-CVT`、`Strömbom-2014`）。`Una` 是唯一不换算法、不调任务参数且全任务 `inf = 0` 的框架；各专项基线在各自窄任务上的领先项（如 `HEDAC-2017` 持续巡逻 `tv=0.042` 与移动环 `0.31 m`、`SMC-2011 (damped)` 静态遍历 `E_s=4.10e-6`、`ORCA-3D` 调准 `τ` 后空旷对穿 `3–8 ms`）亦完整公开。
 
 ## 宣传片离线重建源码（仓库不含 `.mp4`）
 
@@ -59,8 +64,8 @@ mkdir -p outputs/cpp_bench outputs/cpp_full outputs/cpp_admm_study
 
 ```text
 .
-├── cpp/                  # 纯 C++20 引擎、内置 QOCO v0.3.2 与 4 个基准/导出入口
-├── docs/                 # 理论笔记、证明草稿与 README 主视觉横幅 (docs/assets/una-hero.webp)
+├── cpp/                  # 纯 C++20 引擎、内置 QOCO v0.3.2 与 5 个基准/对照/导出入口
+├── docs/                 # 理论笔记、证明草稿、外部基线报告与主视觉横幅 (docs/assets/una-hero.webp)
 ├── film/                 # 宣传片离线构建源码 (una/, v2/, blender/, audio/, brand/)
 ├── experiments/          # 对照实验复现脚本 (una-trajectories/)
 ├── legacy/ & hg/         # 早期 Python 阶段参考脚本（供 docs/ 锚点回溯）

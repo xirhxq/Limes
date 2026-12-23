@@ -1,6 +1,6 @@
 # Una 理论笔记：零启发式统一场–阻尼–制动控制框架（Stage 4c → 5b；前代号 HolyGrail2027）
 
-> 注：本文件记录 Python 阶段（Stage 4c–8）的演化与数值锚点；最新定稿的纯 C++20 **`N_sqrtConc_sat`** 实现与基准结果请见 [cpp/README.md](../cpp/README.md) 与 [README.md](../README.md)。
+> 注：本文件主体记录 Python 阶段（Stage 4c–8）的演化与数值锚点；纯 C++20 **`N_sqrtConc_sat`** 与最新零回退 **`exact_stop_curve.hpp`** 及外部基线对照见第 11 节、[cpp/README.md](../cpp/README.md) 与 [outputs/cpp_baselines/summary.json](../outputs/cpp_baselines/summary.json)。
 
 > 状态：研究草稿（独立实验项目）。仅记录**已实现且可复核**的公式、数值结果与失败边界，不把未证明的猜想写成定理。  
 > 参考实现：[hg/socp_qoco.py](../hg/socp_qoco.py)、[stage4_zero_heuristic.py](../legacy/stage4_zero_heuristic.py)、[stage4b_viability.py](../legacy/stage4b_viability.py)、[stage4c_clean_physics.py](../legacy/stage4c_clean_physics.py)、[stage5_unified_socp.py](../legacy/stage5_unified_socp.py)、[stage5b_stop_curve_swap.py](../legacy/stage5b_stop_curve_swap.py)、[stage5c_all_coupled_stopcurve.py](../legacy/stage5c_all_coupled_stopcurve.py)、[stage6_distributed_admm.py](../legacy/stage6_distributed_admm.py)、[stage7_full_distributed.py](../legacy/stage7_full_distributed.py)、[stage7b_narrow_diag.py](../legacy/stage7b_narrow_diag.py)、[stage8_qoco_warm_exact.py](../legacy/stage8_qoco_warm_exact.py)。  
@@ -120,7 +120,7 @@ $$
 
 ### 5.1 为何单步成对制动（哪怕用联合 SOCP）仍会压扁圆环？
 
-12 架直径 $d_{\mathrm{safe}}=0.72\text{ m}$ 的无人机排成圆环并排向圆心冲刺时，环的物理最小半径为 $R_{\min} = d_{\mathrm{safe}} / (2\sin(\pi/12)) = 1.391\text{ m}$。相邻两机连线近似切向，**环向收缩的真实最大法向减速度仅为 $2 a_{\max} \sin(\pi/N)$**（$N=12$ 时约 $0.518 a_{\max}$，即成对公式假设 $2 a_{\max}$ 的 `25.88%`——略超四分之一）。因此即使换成联合 SOCP，单步成对制动也晚踩刹车至 `t = 1.28 s`（`mean_R = 1.62 m < R_brake ≈ 2.18 m`），物理上已不可逆。
+12 架直径 $d_{\mathrm{safe}}=0.72\text{ m}$ 的无人机排成圆环并排向圆心冲刺时，环的物理最小半径为 $R_{\min} = d_{\mathrm{safe}} / (2\sin(\pi/12)) = 1.391\text{ m}$。相邻两机连线近似切向，**环向收缩的真实最大法向减速度仅为 $2 a_{\max} \sin(\pi/N)$**（$N=12$ 时约为 $0.5176 a_{\max}$，即成对公式假设 $2 a_{\max}$ 的 **`25.88%`**——约为四分之一）。因此即使换成联合 SOCP，单步成对制动也晚踩刹车至 `t = 1.28 s`（`mean_R = 1.62 m < R_brake ≈ 2.18 m`），物理上已不可逆。
 
 ### 5.2 实测对比表
 
@@ -229,4 +229,11 @@ $$
 1. **离散步/线性化与已修复的双端点采样 bug**：`unknown_maze R2.0`、`gossip R2.5`、`with_global_lambda2` 此前出现的 `1–3 mm` 轻微擦边经 Stage 8C 的 `O(dt²)` 物理裕度已推正至 `≥ +0.0002`（`with_global_lambda2` 尚未在 `dt2=1` 下复测，最低 `λ₂ = 0.017 < 0.35`）。Stage 7 `narrow_passage` 原先的 `4` 拍违约经 `13` 点采样与精确 ZOH `η_k` 修复后已清零（`cap=0, viol=0, obs=0.000, 14/14`）；`maze_3d` 在精确 ZOH 下集中式 `28s` 为 `11/12`、Stage 7 `R=4.5` 为 `12/12`。
 2. **ADMM 截断与通信范围条件**：热启动 + 固定 `ρ=1.0` 将对穿 `cap` 减半至 `7` 拍（`max=0.00213 / 0.01689`，机距均 `0.7200/0.72`），彻底清零需结合自适应 `ρ` 或更高上限；有限通信下对头满刹停严格零漏检的主项条件为 `R_comm ≥ d_safe + v_term² / a_max = d_safe + L_dom / 4`（详见 [proofs.md](proofs.md) 命题 4.4(c)）。
 3. **零环流极端对称**：`antipodal_swap_nocurl` 在精确 ZOH 下集中式 `QOCO` 仍有 `1/401` 步不可行（`dt2=1` 下 `d_min = 0.7248/0.72`）。
-4. **核心证明与工程部署**：4 条核心命题已写入 [proofs.md](proofs.md)；后续工程化可借助 `qocogen` 生成无动态内存分配的纯 C 求解器并迁至 C++ 仿真主循环消除 Python CSC 组装开销。
+4. **核心证明、零回退升级与外部基线**：4 条核心命题及 `N_sqrtConc_sat` / `exact_stop_curve.hpp` 已写入 [proofs.md](proofs.md)。
+
+---
+
+## 11. 零回退精确连续 SOCP 与外部基线对照（2026-12-23，C++20）
+
+- **零回退验证（[cpp/include/hg/exact_stop_curve.hpp](../cpp/include/hg/exact_stop_curve.hpp)）**：以闭式三次导数求根（四次机间距离）+ 1-Lipschitz 凸障碍分支定界 + `a_brk` 切面刷新割平面替代 13 点采样。在 34 种子 × 5 场景 = **`170` 次运行（`93,670` 控制步）** 中实现 **`tot_inf = 0`、`tot_bis = 0`**（仅 `8` 步触发 `a_brk` 切面刷新），全局连续余量下界为 `pair = -0.0100 mm`、`obs = -0.0095 mm`、`wall = -0.0295 mm`，`NP@7.2s = 34/34`、`MZ@19.36s = 34/34`、`CR_over_max = 0.0097 m`；此前 `antipodal_swap_nocurl` 的 `1/401` 回退与 `-2.82 mm` 步间微凹已消除。
+- **外部基线对照（[docs/baselines.md](baselines.md)、[cpp/include/hg/baselines.hpp](../cpp/include/hg/baselines.hpp)、[cpp/src/hg_baselines_main.cpp](../cpp/src/hg_baselines_main.cpp)、[outputs/cpp_baselines/summary.json](../outputs/cpp_baselines/summary.json)，`109` 行）**：在同一三维二阶欧氏球动力学、同一连续步间审计器下对照 11 篇 Crossref 核验权威方法：`CBF-2017`、`HOCBF-2022`、`BackupCBF-2021`、`ORCA-3D`（含 `τ` 与 `τ_trk` 扫描）、`BVC-3D`、`APF-1986`、`Flock-2006`、`HEDAC-2017`、`SMC-2011`、`Lloyd-CVT` 与 `Strömbom-2014`。完整数据与诚实优劣分析见 [baselines.md](baselines.md)。

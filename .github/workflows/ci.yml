@@ -26,8 +26,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # Note: cpp/CMakeLists.txt currently passes -march=native for Release targets;
-      # binaries built here are intended to run on the same runner.
+      # cpp/CMakeLists.txt defaults UNA_ENABLE_NATIVE_OPT=OFF for portable Release builds.
       - name: Configure CMake (Release)
         run: >
           cmake -S cpp -B build
